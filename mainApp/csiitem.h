@@ -83,10 +83,20 @@ public:
 
   virtual void change();
 
+  // resize with grabbers in the corners of the selection frame
+  void placeGrabbers() override;
+  void whichGrabber(int which) override;
+  void resize(QPointF) override;
+
 protected:
   void previewCsi(bool useDockable = false);
+  QString writePreviewCsiFile(const QString &stepKey);
+  void startRotateView();
 
 private:
+  void updatePointers(QPoint delta);
+  QSizeF  resizeBaseSize;  // unscaled item size when the resize started
+  QPointF resizeAnchor;    // fixed corner (parent coordinates) while resizing
   virtual void contextMenuEvent(QGraphicsSceneContextMenuEvent *event);
   virtual void mouseMoveEvent(QGraphicsSceneMouseEvent *event);
   virtual void hoverEnterEvent(QGraphicsSceneHoverEvent* event);

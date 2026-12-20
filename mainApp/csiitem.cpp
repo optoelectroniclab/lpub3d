@@ -46,6 +46,14 @@
 
 #include "lc_viewwidget.h"
 #include "lc_previewwidget.h"
+#include "camera.h"
+
+#include <QApplication>
+#include <QGraphicsView>
+#include <QKeyEvent>
+#include <QScrollBar>
+#include <QTimer>
+#include <cmath>
 
 CsiItem::CsiItem(
   Step          *_step,
@@ -219,12 +227,16 @@ void CsiItem::setFlag(GraphicsItemFlag flag, bool value)
   QGraphicsItem::setFlag(flag,value);
 }
 
-void CsiItem::previewCsi(bool useDockable) {
-    const QString stepKey  = gui->getViewerStepKey();
+/*
+ * Write the rotated step contents (ROTSTEP applied, camera angles not applied)
+ * to <tmp>/csip_<stepKey>.ldr when missing or out of date.
+ * Returns the file name without path, or an empty string on failure.
+ */
+QString CsiItem::writePreviewCsiFile(const QString &stepKey)
+{
     if (stepKey.isEmpty())
-        return;
+        return QString();
 
-    const int colorCode = LDRAW_MATERIAL_COLOUR;
     const QString csiFileName = QString("csip_%1.ldr").arg(QString(stepKey).replace(";","_"));
 
     // Check if CSI file date modified is older than model file (on the stack) date modified
@@ -253,7 +265,7 @@ void CsiItem::previewCsi(bool useDockable) {
             if ( ! file.open(QFile::WriteOnly | QFile::Text)) {
                 emit gui->messageSig(LOG_ERROR,tr("Cannot open file %1 for writing: %2")
                                                   .arg(csiFile, file.errorString()));
-                return;
+                return QString();
             }
             QTextStream out(&file);
             for (int i = 0; i < content.size(); i++) {
@@ -262,9 +274,21 @@ void CsiItem::previewCsi(bool useDockable) {
             }
             file.close();
         } else {
-            return;
+            return QString();
         }
     }
+
+
+
+    return csiFileName;
+}
+
+void CsiItem::previewCsi(bool useDockable) {
+    const QString csiFileName = writePreviewCsiFile(gui->getViewerStepKey());
+    if (csiFileName.isEmpty())
+        return;
+
+    const int colorCode = LDRAW_MATERIAL_COLOUR;
 
     lcPreferences& Preferences = lcGetPreferences();
     bool dockable = Preferences.mPreviewPosition == lcPreviewPosition::Dockable && useDockable;
@@ -294,6 +318,209 @@ void CsiItem::previewCsi(bool useDockable) {
     }
 
     gui->PreviewPiece(csiFileName, colorCode, dockable, QRect(), position);
+}
+
+/*
+ * On-page 3D view of an assembly (double-click on the assembly image).
+ *
+ * An lcPreview is shown as a child widget of the page view, exactly over the
+ * assembly image. Left drag rotates, right drag pans, the wheel zooms.
+ * A click outside the 3D view (or Enter) stores the camera latitude/longitude
+ * as LOCAL 'ASSEM CAMERA_ANGLES' meta of the step, Esc discards the rotation.
+ * The object does not reference the CsiItem: the page is redrawn when the
+ * meta is written, which deletes all page items.
+ */
+class CsiRotateView : public QObject
+{
+public:
+    static CsiRotateView *active;
+
+    CsiRotateView(QGraphicsView    *view,
+                  lcViewWidget     *widget,
+                  lcPreview        *preview,
+                  const Where      &topOfStep,
+                  const Where      &bottomOfStep,
+                  const CameraAnglesMeta &cameraAngles)
+        : QObject(view),
+          mView(view),
+          mWidget(widget),
+          mPreview(preview),
+          mTopOfStep(topOfStep),
+          mBottomOfStep(bottomOfStep),
+          mCameraAngles(cameraAngles)
+    {
+        active = this;
+        float distance;
+        mPreview->GetCamera()->GetAngles(mStartLatitude, mStartLongitude, distance);
+        // install after the double-click that opened this view has been delivered
+        QTimer::singleShot(0, this, [this] { qApp->installEventFilter(this); });
+        // the 3D view does not follow scrolling: confirm when the page view scrolls
+        connect(mView->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this] { finishLater(true); });
+        connect(mView->verticalScrollBar(),   &QScrollBar::valueChanged, this, [this] { finishLater(true); });
+    }
+
+    ~CsiRotateView() override
+    {
+        qApp->removeEventFilter(this);
+        if (active == this)
+            active = nullptr;
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        // the same event is also sent to QWindow objects: only look at widgets
+        QWidget *widget = qobject_cast<QWidget *>(object);
+        if (!widget || mFinishing)
+            return false;
+
+        const bool inside = widget == mWidget || mWidget->isAncestorOf(widget);
+
+        switch (event->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+        case QEvent::Wheel:
+            if (!inside)
+                finishLater(true);  // let the event through
+            break;
+        case QEvent::KeyPress: {
+            const int key = static_cast<QKeyEvent *>(event)->key();
+            if (key == Qt::Key_Escape) {
+                finishLater(false);
+                return true;
+            }
+            if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+                finishLater(true);
+                return true;
+            }
+            break;
+        }
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    void finishLater(bool accept)
+    {
+        if (mFinishing)
+            return;
+        mFinishing = true;
+        QTimer::singleShot(0, this, [this, accept] { finish(accept); });
+    }
+
+    void finish(bool accept)
+    {
+        float latitude = 0.0f, longitude = 0.0f, distance;
+        mPreview->GetCamera()->GetAngles(latitude, longitude, distance);
+
+        // the widget owns the preview
+        mWidget->hide();
+        mWidget->deleteLater();
+        mWidget = nullptr;
+        mPreview = nullptr;
+
+        const bool valid = std::isfinite(latitude) && std::isfinite(longitude);
+        const bool changed = valid &&
+                (qAbs(latitude  - mStartLatitude)  >= 0.5f ||
+                 qAbs(longitude - mStartLongitude) >= 0.5f);
+
+        if (accept && changed) {
+            CameraAnglesData data = mCameraAngles.value();
+            data.cameraView      = CameraViews::Default; // plain '<latitude> <longitude>'
+            data.customViewpoint = false;
+            data.angles[0]       = float(qRound(latitude));
+            data.angles[1]       = float(qRound(longitude));
+            mCameraAngles.setValue(data);
+            lpub->mi.setMetaTopOf(mTopOfStep, mBottomOfStep, &mCameraAngles,
+                                  1/*append*/, true/*local*/, false/*askLocal*/);
+        }
+
+        deleteLater();
+    }
+
+    QGraphicsView    *mView;
+    lcViewWidget     *mWidget;
+    lcPreview        *mPreview;
+    Where             mTopOfStep;
+    Where             mBottomOfStep;
+    CameraAnglesMeta  mCameraAngles;
+    float             mStartLatitude  = 0.0f;
+    float             mStartLongitude = 0.0f;
+    bool              mFinishing      = false;
+};
+
+CsiRotateView *CsiRotateView::active = nullptr;
+
+void CsiItem::startRotateView()
+{
+    if (CsiRotateView::active || !scene() || scene()->views().isEmpty() || !step)
+        return;
+
+    const QString csiFileName = writePreviewCsiFile(step->viewerStepKey);
+    if (csiFileName.isEmpty()) {
+        emit gui->messageSig(LOG_WARNING, tr("3D view of the assembly is not available for this step."));
+        return;
+    }
+
+    QGraphicsView *view = scene()->views().first();
+
+    // place the 3D view over the assembly image, at least 200 x 150 pixels
+    QRect rect = view->mapFromScene(sceneBoundingRect()).boundingRect();
+    const QSize minSize(200, 150);
+    if (rect.width() < minSize.width() || rect.height() < minSize.height()) {
+        const QPoint center = rect.center();
+        rect.setSize(rect.size().expandedTo(minSize));
+        rect.moveCenter(center);
+    }
+    rect = rect.intersected(view->viewport()->rect());
+    if (rect.width() < 50 || rect.height() < 50)
+        return;
+
+    lcPreview *preview = new lcPreview();
+    lcViewWidget *widget = new lcViewWidget(view->viewport(), preview); // takes ownership of preview
+
+    // lcPreview loads a model file from the preview load path
+    lcPreferences &lcPrefs = lcGetPreferences();
+    const QString savedLoadPath = lcPrefs.mPreviewLoadPath;
+    lcPrefs.mPreviewLoadPath = QString("%1/%2").arg(QDir::currentPath(), Paths::tmpDir);
+    const bool loaded = preview->SetCurrentPiece(csiFileName, LDRAW_MATERIAL_COLOUR);
+    lcPrefs.mPreviewLoadPath = savedLoadPath;
+
+    if (!loaded) {
+        delete widget;
+        emit gui->messageSig(LOG_WARNING, tr("3D view of the assembly failed to load %1.").arg(csiFileName));
+        return;
+    }
+
+    widget->setGeometry(rect);
+    widget->setFocusPolicy(Qt::StrongFocus);
+    widget->setToolTip(tr("Rotate: left mouse button, pan: right mouse button, zoom: wheel\n"
+                          "Click outside or press Enter to keep the orientation, Esc to cancel"));
+    const qreal dpr = widget->devicePixelRatioF();
+    preview->SetSize(int(rect.width() * dpr), int(rect.height() * dpr));
+
+    // start with the camera of the assembly image
+    CameraAnglesMeta &cameraAngles = step->csiStepMeta.cameraAngles;
+    const CameraViews::CameraView cameraView = cameraAngles.cameraView();
+    const bool namedViewpoint = cameraView <= CameraViews::Home &&
+                                !(cameraView == CameraViews::Home && cameraAngles.customViewpoint());
+    if (namedViewpoint) {
+        preview->SetViewpoint(static_cast<lcViewpoint>(cameraView));
+    } else {
+        float latitude, longitude, distance;
+        preview->GetCamera()->GetAngles(latitude, longitude, distance);
+        preview->SetViewpointLatLon(cameraAngles.value(0), cameraAngles.value(1), distance, false/*ApplyZoomExtents*/);
+    }
+    preview->SetProjection(step->csiStepMeta.isOrtho.value());
+    preview->ZoomExtents();
+
+    new CsiRotateView(view, widget, preview, step->topOfStep(), step->bottomOfStep(), cameraAngles);
+
+    widget->show();
+    widget->raise();
+    widget->setFocus();
 }
 
 void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
@@ -837,11 +1064,8 @@ void CsiItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event)
     QGraphicsItem::mouseDoubleClickEvent(event);
     if ( event->button() == Qt::LeftButton )
     {
-        lcPreferences& Preferences = lcGetPreferences();
-        if (Preferences.mPreviewEnabled && Preferences.mPreviewPosition == lcPreviewPosition::Floating)
-        {
-            previewCsi();
-        }
+        // rotate the assembly in a 3D view directly on the page
+        startRotateView();
     }
 }
 
@@ -850,8 +1074,9 @@ void CsiItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
     mouseIsDown = true;
     QGraphicsItem::mousePressEvent(event);
     positionChanged = false;
-    //placeGrabbers();
     position = pos();
+    if (event->button() == Qt::LeftButton && (flags() & QGraphicsItem::ItemIsMovable))
+        placeGrabbers();
 
     if ( event->button() == Qt::LeftButton ) {
         bool lineShown = false;
@@ -893,9 +1118,9 @@ void CsiItem::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
                 }
             }
             positionChanged = true;
-            //placeGrabbers();
         }
         QGraphicsPixmapItem::mouseMoveEvent(event);
+        placeGrabbers();
     }
 }
 
@@ -920,26 +1145,8 @@ void CsiItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
                 QPoint deltaI(int(pos().x() - position.x()),
                               int(pos().y() - position.y()));
 
-                // callouts
-                for (int i = 0; i < step->list.size(); i++) {
-                    Callout *callout = step->list[i];
-                    callout->updatePointers(deltaI);
-                }
-                // page pointers
-                for (int i = 0; i < PP_POSITIONS; i++) {
-                    Positions position = Positions(i);
-                    PagePointer *pagePointer = step->page()->pagePointers.value(position);
-                    if (pagePointer)
-                        pagePointer->updatePointers(deltaI,this);
-                }
-                // dividers
-                for (int i = 0; i < step->page()->graphicsDividerPointerList.size(); i++) {
-                    DividerPointerItem *pointerItem = step->page()->graphicsDividerPointerList[i];
-                    Q_FOREACH (QGraphicsItem *item, pointerItem->collidingItems(Qt::IntersectsItemBoundingRect)) {
-                        if (item == this)
-                            pointerItem->updatePointer(deltaI);
-                    }
-                }
+                updatePointers(deltaI);
+
                 changePlacementOffset(step->topOfStep(),&step->csiPlacement.placement,CsiType);
             }
             endMacro();
@@ -947,50 +1154,166 @@ void CsiItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
     }
 }
 
-void CsiItem::change()
+/*
+ * Keep the tips of callout, page and divider pointers that point at this
+ * assembly in place after the assembly moved by delta.
+ */
+void CsiItem::updatePointers(QPoint delta)
 {
-    if (isSelected() && (flags() & QGraphicsItem::ItemIsMovable)) {
-        if (sizeChanged) {
-            beginMacro(QString("Resize"));
-
-            PlacementData placementData = meta->LPub.assem.placement.value();
-            qreal topLeft[2] = { sceneBoundingRect().left(),  sceneBoundingRect().top() };
-            qreal size[2]    = { sceneBoundingRect().width(), sceneBoundingRect().height() };
-            calcOffsets(placementData,placementData.offsets,topLeft,size);
-            meta->LPub.assem.placement.setValue(placementData);
-
-            QPoint deltaI(int(pos().x() - position.x()),
-                          int(pos().y() - position.y()));
-            // callouts
-            for (int i = 0; i < step->list.size(); i++) {
-                Callout *callout = step->list[i];
-                callout->updatePointers(deltaI);
-            }
-            // page pointers
-            for (int i = 0; i < PP_POSITIONS; i++) {
-                Positions position = Positions(i);
-                PagePointer *pagePointer = step->page()->pagePointers.value(position);
-                if (pagePointer)
-                    pagePointer->updatePointers(deltaI,this);
-            }
-            // dividers
-            for (int i = 0; i < step->page()->graphicsDividerPointerList.size(); i++) {
-                DividerPointerItem *pointerItem = step->page()->graphicsDividerPointerList[i];
-                Q_FOREACH (QGraphicsItem *item, pointerItem->collidingItems(Qt::IntersectsItemBoundingRect)) {
-                    if (item == this)
-                        pointerItem->updatePointer(deltaI);
-                }
-            }
-
-            changePlacementOffset(step->topOfStep(),&meta->LPub.assem.placement,CsiType,true,false);
-
-            modelScale = step->csiStepMeta.modelScale;
-            modelScale.setValue(float(modelScale.value())*float(oldScale));
-
-            changeFloat(step->topOfStep(),step->bottomOfStep(),&modelScale,1,0);
-            endMacro();
+    // callouts
+    for (int i = 0; i < step->list.size(); i++) {
+        Callout *callout = step->list[i];
+        callout->updatePointers(delta);
+    }
+    // page pointers
+    for (int i = 0; i < PP_POSITIONS; i++) {
+        Positions position = Positions(i);
+        PagePointer *pagePointer = step->page()->pagePointers.value(position);
+        if (pagePointer)
+            pagePointer->updatePointers(delta,this);
+    }
+    // dividers
+    for (int i = 0; i < step->page()->graphicsDividerPointerList.size(); i++) {
+        DividerPointerItem *pointerItem = step->page()->graphicsDividerPointerList[i];
+        Q_FOREACH (QGraphicsItem *item, pointerItem->collidingItems(Qt::IntersectsItemBoundingRect)) {
+            if (item == this)
+                pointerItem->updatePointer(delta);
         }
     }
+}
+
+/*
+ * Resize grabbers: one in each corner of the selection frame. The corner
+ * opposite to the dragged grabber stays fixed and the aspect ratio is kept.
+ * On release (change) the new size is stored as LOCAL 'ASSEM MODEL_SCALE'
+ * of the step and the new position as the assembly placement offset.
+ * Coordinates are in the parent item's coordinates (scene if no parent).
+ */
+void CsiItem::placeGrabbers()
+{
+    if (!scene() || !(flags() & QGraphicsItem::ItemIsMovable))
+        return;
+
+    const QRectF rect = mapRectToParent(boundingRect());
+    const QPointF corners[numGrabbers] = {
+        rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft() };
+    const int which[numGrabbers] = {
+        TopLeftOutsideCorner, TopRightOutsideCorner, BottomRightOutsideCorner, BottomLeftOutsideCorner };
+    const qreal half = grabSize() / 2;
+
+    for (int i = 0; i < numGrabbers; i++) {
+        if (!grabbers[i]) {
+            grabbers[i] = new Grabber(which[i], this, parentItem());
+            grabbers[i]->setToolTip(tr("Drag to resize the assembly"));
+            if (!parentItem())
+                scene()->addItem(grabbers[i]);
+        }
+        grabbers[i]->setPos(corners[i].x() - half, corners[i].y() - half);
+        grabbers[i]->setVisible(isSelected());
+    }
+    grabbersVisible = isSelected();
+}
+
+void CsiItem::whichGrabber(int which)
+{
+    selectedGrabber = which;
+    position        = pos();
+    sizeChanged     = false;
+    oldScale        = 1.0;
+    resizeBaseSize  = boundingRect().size();
+
+    setTransform(QTransform()); // start unscaled
+    const QRectF rect = mapRectToParent(boundingRect());
+    switch (which) {
+    case TopLeftOutsideCorner:
+        resizeAnchor = rect.bottomRight();
+        break;
+    case TopRightOutsideCorner:
+        resizeAnchor = rect.bottomLeft();
+        break;
+    case BottomRightOutsideCorner:
+        resizeAnchor = rect.topLeft();
+        break;
+    default: // BottomLeftOutsideCorner
+        resizeAnchor = rect.topRight();
+        break;
+    }
+}
+
+void CsiItem::resize(QPointF grabbed)
+{
+    const qreal w0 = resizeBaseSize.width();
+    const qreal h0 = resizeBaseSize.height();
+    if (w0 < 1.0 || h0 < 1.0)
+        return;
+
+    const QPointF p = parentItem() ? parentItem()->mapFromScene(grabbed) : grabbed;
+
+    // follow the mouse in the dominant direction, keep the aspect ratio
+    qreal scale = qMax(qAbs(p.x() - resizeAnchor.x()) / w0,
+                       qAbs(p.y() - resizeAnchor.y()) / h0);
+    scale = qBound(16.0 / qMin(w0, h0), scale, 20.0);
+
+    const qreal w = w0 * scale;
+    const qreal h = h0 * scale;
+    QPointF topLeft;
+    switch (selectedGrabber) {
+    case TopLeftOutsideCorner:
+        topLeft = resizeAnchor - QPointF(w, h);
+        break;
+    case TopRightOutsideCorner:
+        topLeft = QPointF(resizeAnchor.x(), resizeAnchor.y() - h);
+        break;
+    case BottomRightOutsideCorner:
+        topLeft = resizeAnchor;
+        break;
+    default: // BottomLeftOutsideCorner
+        topLeft = QPointF(resizeAnchor.x() - w, resizeAnchor.y());
+        break;
+    }
+
+    setTransform(QTransform::fromScale(scale, scale));
+    setPos(topLeft - boundingRect().topLeft() * scale);
+    oldScale    = scale;
+    sizeChanged = true;
+    placeGrabbers();
+}
+
+void CsiItem::change()
+{
+    if (!sizeChanged || !step)
+        return;
+    sizeChanged = false;
+
+    const qreal scale = oldScale;
+    oldScale = 1.0;
+    if (qAbs(scale - 1.0) < 0.01) {
+        setTransform(QTransform());
+        setPos(position);
+        placeGrabbers();
+        return;
+    }
+
+    beginMacro(QString("ResizeCsi"));
+
+    // keep the resized assembly where it is on the page
+    PlacementData placementData = step->csiPlacement.placement.value();
+    qreal topLeft[2] = { sceneBoundingRect().left(),  sceneBoundingRect().top() };
+    qreal size[2]    = { sceneBoundingRect().width(), sceneBoundingRect().height() };
+    calcOffsets(placementData,placementData.offsets,topLeft,size);
+    step->csiPlacement.placement.setValue(placementData);
+
+    updatePointers(QPoint(int(pos().x() - position.x()),
+                          int(pos().y() - position.y())));
+
+    changePlacementOffset(step->topOfStep(),&step->csiPlacement.placement,CsiType);
+
+    // new size: model scale of this step
+    FloatMeta scaleMeta = step->csiStepMeta.modelScale;
+    scaleMeta.setValue(float(qreal(scaleMeta.value()) * scale));
+    setMetaTopOf(step->topOfStep(),step->bottomOfStep(),&scaleMeta,1/*append*/,true/*local*/,false/*askLocal*/);
+
+    endMacro();
 }
 
 void CsiItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget)

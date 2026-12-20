@@ -362,6 +362,7 @@ protected:
   virtual void hoverLeaveEvent(QGraphicsSceneHoverEvent* event);
   virtual void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget);
   void contextMenuEvent(QGraphicsSceneContextMenuEvent *event);
+  void keyPressEvent(QKeyEvent *event) override;
 
   virtual void resize(QPointF);
   virtual void change();

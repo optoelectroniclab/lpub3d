@@ -509,6 +509,13 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
         }
     }
 
+    // parts list of this step was removed (Del key on the parts list)
+    QAction *addStepPliAction          = nullptr;
+    if (fullContextMenu && !step->pli.pliMeta.show.value()) {
+        addStepPliAction               = commonMenus.addAction(menu,QIcon(":/resources/partslist.png"),tr("Add Parts List"));
+        addStepPliAction->setStatusTip(tr("Show the parts list of this step again"));
+    }
+
     QAction *addPagePointerAction      = lpub->getAct("addPagePointerAction.1");
     commonMenus.addAction(addPagePointerAction,menu);
 
@@ -623,6 +630,8 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
     if (selectedAction == previewCsiAction) {
           previewCsi(true /*previewCsiAction*/);
+    } else if (addStepPliAction && selectedAction == addStepPliAction) {
+        setStepPliShow(topOfStep,bottomOfStep,&step->pli.pliMeta.show,true);
     } else if (selectedAction == addPrevStepAction) {
         addPrevMultiStep(topOfSteps,bottomOfSteps);
     } else if (selectedAction == addNextStepAction) {

@@ -2056,6 +2056,33 @@ void MetaItem::hideSubmodel(
     setMeta(topOfStep,bottomOfStep,show,useTop,append,local);
 }
 
+/*
+ * Show or hide the parts list (PLI) of a single step.
+ * Hiding inserts a LOCAL 'PLI SHOW FALSE' meta at the top of the step.
+ * Showing again removes such a LOCAL meta when it is inside the step,
+ * otherwise a LOCAL 'PLI SHOW TRUE' is inserted.
+ */
+void MetaItem::setStepPliShow(
+        const Where &topOfStep,
+        const Where &bottomOfStep,
+        BoolMeta    *show,
+        bool         value)
+{
+    const Where here = show->here();
+    const bool metaInStep = here.modelName == topOfStep.modelName &&
+                            here.lineNumber > topOfStep.lineNumber &&
+                            here.lineNumber <= bottomOfStep.lineNumber;
+
+    beginMacro(value ? "showStepPli" : "hideStepPli");
+    if (value && metaInStep && show->pushed) {
+        deleteMeta(here);
+    } else {
+        show->setValue(value);
+        setMeta(topOfStep,bottomOfStep,show,true/*useTop*/,1/*append*/,true/*local*/,false/*askLocal*/);
+    }
+    endMacro();
+}
+
 void MetaItem::setRendererArguments(const Where &top,
         const Where &bottom,
         const QString &rendererLabel,

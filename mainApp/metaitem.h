@@ -371,6 +371,11 @@ public:
                         bool askLocal = true,
                         bool global = true);
 
+  void setStepPliShow(const Where &topOfStep,
+                      const Where &bottomOfStep,
+                      BoolMeta    *show,
+                      bool         value);
+
   void hideSubmodel( const Where &,
                      const Where &,
                      BoolMeta *show,

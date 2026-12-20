@@ -29,6 +29,7 @@
  ***************************************************************************/
 #include <QMenu>
 #include <QGraphicsSceneContextMenuEvent>
+#include <QKeyEvent>
 #include <QGraphicsRectItem>
 #include <QDir>
 #include <QFileInfo>
@@ -3700,6 +3701,27 @@ void PliBackgroundItem::contextMenuEvent(
                 clearPageCache(pli->parentRelativeType,dynamic_cast<Page *>(pli->steps), Options::PLI);
         }
     }
+}
+
+/*
+ * Del removes the parts list of this step (also when a part inside the
+ * parts list has the focus, the key event propagates to this item).
+ * Restore it with 'Add Parts List' in the assembly context menu.
+ */
+void PliBackgroundItem::keyPressEvent(QKeyEvent *event)
+{
+    const Qt::KeyboardModifiers mods = event->modifiers() & ~Qt::KeypadModifier;
+    if (event->key() == Qt::Key_Delete && mods == Qt::NoModifier &&
+        pli && pli->step && !pli->bom) {
+        event->accept();
+        Step *step = pli->step;
+        setStepPliShow(step->topOfStep(),
+                       step->bottomOfStep(),
+                       &pli->pliMeta.show,
+                       false);
+        return; // the page is redrawn, do not touch this item anymore
+    }
+    event->ignore();
 }
 
 /*

@@ -3310,6 +3310,9 @@ PliBackgroundItem::PliBackgroundItem(
 
   grabber = nullptr;
   grabbersVisible = false;
+  for (Grabber *&g : cornerGrabbers)
+    g = nullptr;
+  resizeScale = 1.0;
 
   parentRelativeType = _parentRelativeType;
 
@@ -3370,26 +3373,82 @@ PliBackgroundItem::PliBackgroundItem(
 
 void PliBackgroundItem::placeGrabbers()
 {
-  if (grabbersVisible) {
-      if (grabber) {
-        scene()->removeItem(grabber);
-        grabber = nullptr;
-      }
-    grabbersVisible = false;
+  if (!scene() || !pli)
     return;
-  }
 
-  QRectF rect = currentRect();
+  const bool show = isSelected() && (flags() & QGraphicsItem::ItemIsMovable);
+  const QRectF rect = mapRectToParent(boundingRect());
+  const qreal half = grabSize()/2;
+  QGraphicsItem *parent = myParentItem();
+
+  // bottom grabber: constrain the height, the parts reflow
   point = QPointF(rect.left() + rect.width()/2,rect.bottom());
   if (grabber == nullptr) {
-      grabber = new Grabber(BottomInside,this,myParentItem());
+      grabber = new Grabber(BottomInside,this,parent);
       grabber->setData(ObjectId, PliGrabberObj);
       grabber->top        = pli->top;
       grabber->bottom     = pli->bottom;
       grabber->stepNumber = pli->step ? pli->step->stepNumber.number : 0;
-      grabbersVisible     = true;
+      grabber->setToolTip(QObject::tr("Drag to change the height, the parts reflow"));
+      if (!parent)
+        scene()->addItem(grabber);
     }
-  grabber->setPos(point.x()-grabSize()/2,point.y()-grabSize()/2);
+  grabber->setPos(point.x()-half,point.y()-half);
+  grabber->setVisible(show);
+
+  // corner grabbers: scale the parts list
+  const QPointF corners[4] = { rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft() };
+  const int which[4] = { TopLeftOutsideCorner, TopRightOutsideCorner, BottomRightOutsideCorner, BottomLeftOutsideCorner };
+  for (int i = 0; i < 4; i++) {
+      if (cornerGrabbers[i] == nullptr) {
+          cornerGrabbers[i] = new Grabber(which[i],this,parent);
+          cornerGrabbers[i]->setData(ObjectId, PliGrabberObj);
+          cornerGrabbers[i]->top        = pli->top;
+          cornerGrabbers[i]->bottom     = pli->bottom;
+          cornerGrabbers[i]->stepNumber = grabber->stepNumber;
+          cornerGrabbers[i]->setToolTip(QObject::tr("Drag to resize the parts list"));
+          if (!parent)
+            scene()->addItem(cornerGrabbers[i]);
+        }
+      cornerGrabbers[i]->setPos(corners[i].x()-half,corners[i].y()-half);
+      cornerGrabbers[i]->setVisible(show);
+    }
+  grabbersVisible = show;
+}
+
+QVariant PliBackgroundItem::itemChange(GraphicsItemChange change, const QVariant &value)
+{
+  if (change == ItemSelectedHasChanged)
+    placeGrabbers();
+  return QGraphicsPixmapItem::itemChange(change,value);
+}
+
+void PliBackgroundItem::whichGrabber(int which)
+{
+  selectedGrabber = which;
+  sizeChanged     = false;
+  if (which == BottomInside)
+    return;
+
+  position       = pos();
+  resizeScale    = 1.0;
+  resizeBaseSize = boundingRect().size();
+  setTransform(QTransform()); // start unscaled
+  const QRectF rect = mapRectToParent(boundingRect());
+  switch (which) {
+  case TopLeftOutsideCorner:
+    resizeAnchor = rect.bottomRight();
+    break;
+  case TopRightOutsideCorner:
+    resizeAnchor = rect.bottomLeft();
+    break;
+  case BottomRightOutsideCorner:
+    resizeAnchor = rect.topLeft();
+    break;
+  default: // BottomLeftOutsideCorner
+    resizeAnchor = rect.topRight();
+    break;
+  }
 }
 
 void PliBackgroundItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
@@ -3397,10 +3456,6 @@ void PliBackgroundItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
   position = pos();
   mouseIsDown = true;
   positionChanged = false;
-  // we only want to toggle the grabbers off on second left mouse click
-  if (event->button() != Qt::LeftButton) {
-    grabbersVisible = false;
-  }
   QGraphicsItem::mousePressEvent(event);
   placeGrabbers();
 }
@@ -3734,6 +3789,45 @@ void PliBackgroundItem::resize(QPointF grabbed)
   if (!pli)
       return;
 
+  if (selectedGrabber != BottomInside) {
+      const qreal w0 = resizeBaseSize.width();
+      const qreal h0 = resizeBaseSize.height();
+      if (w0 < 1.0 || h0 < 1.0)
+          return;
+
+      const QPointF p = parentItem() ? parentItem()->mapFromScene(grabbed) : grabbed;
+
+      // follow the mouse in the dominant direction, keep the aspect ratio
+      qreal scale = qMax(qAbs(p.x() - resizeAnchor.x()) / w0,
+                         qAbs(p.y() - resizeAnchor.y()) / h0);
+      scale = qBound(16.0 / qMin(w0, h0), scale, 20.0);
+
+      const qreal w = w0 * scale;
+      const qreal h = h0 * scale;
+      QPointF topLeft;
+      switch (selectedGrabber) {
+      case TopLeftOutsideCorner:
+          topLeft = resizeAnchor - QPointF(w, h);
+          break;
+      case TopRightOutsideCorner:
+          topLeft = QPointF(resizeAnchor.x(), resizeAnchor.y() - h);
+          break;
+      case BottomRightOutsideCorner:
+          topLeft = resizeAnchor;
+          break;
+      default: // BottomLeftOutsideCorner
+          topLeft = QPointF(resizeAnchor.x() - w, resizeAnchor.y());
+          break;
+      }
+
+      setTransform(QTransform::fromScale(scale, scale));
+      QGraphicsPixmapItem::setPos(topLeft - boundingRect().topLeft() * scale);
+      resizeScale = scale;
+      sizeChanged = true;
+      placeGrabbers();
+      return;
+  }
+
   // recalculate corners Y
 
   point = grabbed;
@@ -3779,6 +3873,46 @@ void PliBackgroundItem::resize(QPointF grabbed)
 
 void PliBackgroundItem::change()
 {
+  if (selectedGrabber != BottomInside) {
+      if (!sizeChanged || !pli)
+          return;
+      sizeChanged = false;
+
+      const qreal scale = resizeScale;
+      resizeScale = 1.0;
+      if (qAbs(scale - 1.0) < 0.01) {
+          setTransform(QTransform());
+          QGraphicsPixmapItem::setPos(position);
+          placeGrabbers();
+          return;
+      }
+
+      beginMacro(QString("ResizePli"));
+
+      // keep the resized parts list where it is on the page
+      const QPointF delta = pos() - position;
+      if (!delta.isNull() && pli->relativeToSize[XX] > 0 && pli->relativeToSize[YY] > 0) {
+          PlacementData placementData = placement.value();
+          placementData.offsets[XX] += float(delta.x()/pli->relativeToSize[XX]);
+          placementData.offsets[YY] += float(delta.y()/pli->relativeToSize[YY]);
+          placement.setValue(placementData);
+
+          Where here, bottom;
+          if (pli->autoRange(here, bottom))
+              here = bottom;
+          changePlacementOffset(here,&placement,pli->parentRelativeType);
+      }
+
+      // new size: model scale of the parts list (local to the step for a step parts list)
+      FloatMeta scaleMeta = pli->pliMeta.modelScale;
+      scaleMeta.setValue(float(qreal(scaleMeta.value()) * scale));
+      const bool local = pli->step && !pli->bom;
+      setMetaTopOf(pli->top,pli->bottom,&scaleMeta,1/*append*/,local,false/*askLocal*/);
+
+      endMacro();
+      return;
+  }
+
   ConstrainData constrainData;
 
   constrainData.type = ConstrainData::PliConstrainHeight;

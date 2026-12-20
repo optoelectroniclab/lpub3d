@@ -331,6 +331,12 @@ public:
   QPointF        point;
   int            grabHeight;
 
+  // scale with the corner grabbers
+  Grabber       *cornerGrabbers[4];
+  QSizeF         resizeBaseSize;
+  QPointF        resizeAnchor;
+  qreal          resizeScale;
+
   PliBackgroundItem(
     Pli           *_pli,
     int            width,
@@ -363,7 +369,9 @@ protected:
   virtual void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget);
   void contextMenuEvent(QGraphicsSceneContextMenuEvent *event);
   void keyPressEvent(QKeyEvent *event) override;
+  QVariant itemChange(GraphicsItemChange change, const QVariant &value) override;
 
+  void whichGrabber(int which) override;
   virtual void resize(QPointF);
   virtual void change();
   virtual QRectF currentRect();

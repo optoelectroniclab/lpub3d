@@ -414,7 +414,7 @@ msys {
     OPENGL_LIBS   += -lopengl32 -lglu32
 }
 win32: \
-LIBS += -lwininet -ladvapi32 -lshell32 -lshlwapi -luser32 \
+LIBS += -lwininet -ladvapi32 -lshell32 -lshlwapi -lpathcch -luser32 \
         -lgdi32 $$QMAKE_LIBS_NETWORK $$OPENGL_LIBS
 else:!macx: \
 LIBS += -lGL -lGLU

@@ -109,6 +109,36 @@ class Grabber : public QGraphicsRectItem
       setBrush(Qt::black);
       setRect(0,0,resized->grabSize(),resized->grabSize());
       setAcceptHoverEvents(true);
+      setCursor(resizeCursor(which));
+    }
+
+    // resize cursor matching the grabber's position on the item
+    static Qt::CursorShape resizeCursor(int which)
+    {
+      switch (which) {
+      case TopLeftOutsideCorner:
+      case TopLeftInsideCorner:
+      case BottomRightInsideCorner:
+      case BottomRightOutsideCorner:
+        return Qt::SizeFDiagCursor;
+      case TopRightOutsideCorner:
+      case TopRightInsideCorner:
+      case BottomLeftInsideCorner:
+      case BottomLeftOutsideCorner:
+        return Qt::SizeBDiagCursor;
+      case TopOutside:
+      case TopInside:
+      case BottomInside:
+      case BottomOutside:
+        return Qt::SizeVerCursor;
+      case LeftOutside:
+      case LeftInside:
+      case RightInside:
+      case RightOutside:
+        return Qt::SizeHorCursor;
+      default:
+        return Qt::ClosedHandCursor;
+      }
     }
   protected:
     void mousePressEvent(QGraphicsSceneMouseEvent * /* event */) override
@@ -121,20 +151,12 @@ class Grabber : public QGraphicsRectItem
     }
     void mouseReleaseEvent(QGraphicsSceneMouseEvent *  event ) override
     {
-        QApplication::restoreOverrideCursor();
+        // the cursor is the item's own (setCursor), no application override
+        // to restore: popping one here and again on hover leave unbalanced
+        // the override cursor stack of the whole application
         if (event->button() == Qt::LeftButton) {
             resized->change();
         }
-    }
-    virtual void hoverEnterEvent (QGraphicsSceneHoverEvent *event) override
-    {
-      QGraphicsItem::hoverEnterEvent(event);
-      QApplication::setOverrideCursor(Qt::ClosedHandCursor);
-    }
-    virtual void hoverLeaveEvent (QGraphicsSceneHoverEvent *event) override
-    {
-      QGraphicsItem::hoverLeaveEvent(event);
-      QApplication::restoreOverrideCursor();
     }
 };
 

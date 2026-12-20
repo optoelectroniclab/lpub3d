@@ -112,6 +112,14 @@ class Grabber : public QGraphicsRectItem
       setCursor(resizeCursor(which));
     }
 
+    // Keep the grabber the same size on screen at every zoom level, centred on
+    // its position: setPos() then takes the grabbed point itself.
+    void setScreenSize(qreal pixels = 10.0)
+    {
+      setFlag(QGraphicsItem::ItemIgnoresTransformations,true);
+      setRect(-pixels/2,-pixels/2,pixels,pixels);
+    }
+
     // resize cursor matching the grabber's position on the item
     static Qt::CursorShape resizeCursor(int which)
     {

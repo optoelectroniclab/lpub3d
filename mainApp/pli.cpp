@@ -3378,7 +3378,6 @@ void PliBackgroundItem::placeGrabbers()
 
   const bool show = isSelected() && (flags() & QGraphicsItem::ItemIsMovable);
   const QRectF rect = mapRectToParent(boundingRect());
-  const qreal half = grabSize()/2;
   QGraphicsItem *parent = myParentItem();
 
   // bottom grabber: constrain the height, the parts reflow
@@ -3390,10 +3389,11 @@ void PliBackgroundItem::placeGrabbers()
       grabber->bottom     = pli->bottom;
       grabber->stepNumber = pli->step ? pli->step->stepNumber.number : 0;
       grabber->setToolTip(QObject::tr("Drag to change the height, the parts reflow"));
+      grabber->setScreenSize();
       if (!parent)
         scene()->addItem(grabber);
     }
-  grabber->setPos(point.x()-half,point.y()-half);
+  grabber->setPos(point);
   grabber->setVisible(show);
 
   // corner grabbers: scale the parts list
@@ -3407,10 +3407,11 @@ void PliBackgroundItem::placeGrabbers()
           cornerGrabbers[i]->bottom     = pli->bottom;
           cornerGrabbers[i]->stepNumber = grabber->stepNumber;
           cornerGrabbers[i]->setToolTip(QObject::tr("Drag to resize the parts list"));
+          cornerGrabbers[i]->setScreenSize();
           if (!parent)
             scene()->addItem(cornerGrabbers[i]);
         }
-      cornerGrabbers[i]->setPos(corners[i].x()-half,corners[i].y()-half);
+      cornerGrabbers[i]->setPos(corners[i]);
       cornerGrabbers[i]->setVisible(show);
     }
   grabbersVisible = show;
@@ -3856,7 +3857,7 @@ void PliBackgroundItem::resize(QPointF grabbed)
   pli->positionChildren(int(height),scaleX,scaleY);
 
   point = QPoint(int(pos().x()+width/2),int(pos().y()+height));
-  grabber->setPos(point.x()-grabSize()/2,point.y()-grabSize()/2);
+  grabber->setPos(point);
 
   resetTransform();
   setTransform(QTransform::fromScale(scaleX,scaleY),true);
@@ -3891,7 +3892,8 @@ void PliBackgroundItem::change()
 
       // keep the resized parts list where it is on the page
       const QPointF delta = pos() - position;
-      if (!delta.isNull() && pli->relativeToSize[XX] > 0 && pli->relativeToSize[YY] > 0) {
+      const bool moved = qAbs(delta.x()) >= 0.5 || qAbs(delta.y()) >= 0.5; // the anchored corner may shift by rounding only
+      if (moved && pli->relativeToSize[XX] > 0 && pli->relativeToSize[YY] > 0) {
           PlacementData placementData = placement.value();
           placementData.offsets[XX] += float(delta.x()/pli->relativeToSize[XX]);
           placementData.offsets[YY] += float(delta.y()/pli->relativeToSize[YY]);

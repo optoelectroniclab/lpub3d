@@ -1199,16 +1199,16 @@ void CsiItem::placeGrabbers()
         rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft() };
     const int which[numGrabbers] = {
         TopLeftOutsideCorner, TopRightOutsideCorner, BottomRightOutsideCorner, BottomLeftOutsideCorner };
-    const qreal half = grabSize() / 2;
 
     for (int i = 0; i < numGrabbers; i++) {
         if (!grabbers[i]) {
             grabbers[i] = new Grabber(which[i], this, parentItem());
             grabbers[i]->setToolTip(tr("Drag to resize the assembly"));
+            grabbers[i]->setScreenSize();
             if (!parentItem())
                 scene()->addItem(grabbers[i]);
         }
-        grabbers[i]->setPos(corners[i].x() - half, corners[i].y() - half);
+        grabbers[i]->setPos(corners[i]);
         grabbers[i]->setVisible(isSelected());
     }
     grabbersVisible = isSelected();

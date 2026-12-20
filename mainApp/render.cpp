@@ -3562,6 +3562,59 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
 
             CalculateImageBounds(Image);
 
+            // The canvas is page sized, so a large model scale can push the model
+            // past its edges. While the model touches an edge, render again on a
+            // larger canvas with the field of view widened by the same factor, so
+            // the model keeps its size in pixels and only the canvas grows.
+            if (!UseImageSize)
+            {
+                lcCamera* ImageCamera = ImageView->GetCamera();
+                const float BaseFoV   = ImageCamera->m_fovy;
+                const bool  Ortho     = ImageCamera->IsOrtho();
+                float Factor          = 1.0f;
+
+                auto TouchesEdge = [](const NativeImage& Image)
+                {
+                    const QRect& B = Image.Bounds;
+                    const int W    = Image.RenderedImage.width();
+                    const int H    = Image.RenderedImage.height();
+                    return B.isValid() && (B.left() <= 0 || B.top() <= 0 || B.right() >= W - 1 || B.bottom() >= H - 1);
+                };
+
+                while (TouchesEdge(Image))
+                {
+                    const float NewFactor = Factor * 1.5f;
+                    const qint64 NewWidth  = qRound64(ImageWidth  * NewFactor);
+                    const qint64 NewHeight = qRound64(ImageHeight * NewFactor);
+                    if (NewWidth > 8192 || NewHeight > 8192 || NewWidth * NewHeight > 48000000)
+                        break;
+
+                    const float NewFoV = Ortho ? BaseFoV * NewFactor
+                                               : 2.0f * atanf(NewFactor * tanf(BaseFoV * LC_DTOR / 2.0f)) * LC_RTOD;
+                    if (!(NewFoV < 170.0f))
+                        break;
+
+                    ImageCamera->m_fovy = NewFoV;
+                    if (!ImageView->BeginRenderToImage(int(NewWidth), int(NewHeight)))
+                        break;
+
+                    ActiveModel->SetTemporaryStep(ImageStep);
+                    ImageView->OnDraw();
+                    NativeImage Larger;
+                    Larger.RenderedImage = ImageView->GetRenderImage();
+                    ImageView->EndRenderToImage();
+                    ActiveModel->SetTemporaryStep(CurrentStep);
+                    if (!ActiveModel->IsActive())
+                        ActiveModel->CalculateStep(LC_STEP_MAX);
+
+                    CalculateImageBounds(Larger);
+                    Image  = Larger;
+                    Factor = NewFactor;
+                }
+
+                ImageCamera->m_fovy = BaseFoV;
+            }
+
             QImageWriter Writer(O->OutputFileName);
 
             if (Writer.format().isEmpty())

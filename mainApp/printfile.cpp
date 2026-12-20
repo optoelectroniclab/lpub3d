@@ -29,6 +29,9 @@
 #include <QUrl>
 #include <QProcess>
 #include <QErrorMessage>
+#include <QBuffer>
+#include <QRegularExpression>
+#include <QSvgGenerator>
 #include <algorithm>
 
 #include <LDVQt/LDVWidget.h>
@@ -439,6 +442,120 @@ void Gui::exportAsBmpDialog() {
   gui->exportAsDialog(EXPORT_BMP);
 }
 
+void Gui::exportAsSvgDialog() {
+  // pages are drawn exactly as for PNG export, then written as vector SVG
+  Gui::exportSvg = true;
+  gui->exportAsDialog(EXPORT_PNG);
+  Gui::exportSvg = false;
+}
+
+namespace {
+
+struct SvgExportPage
+{
+  QByteArray data;   // SVG document of one page from QSvgGenerator
+  qreal      width;  // page size in pixels
+  qreal      height;
+  int        number; // instruction page number
+};
+
+// Combine single page SVG documents into one Inkscape (1.2+) multi-page document:
+// each instruction page becomes an inkscape:page and a layer, laid out left to right.
+bool writeInkscapeSvg(const QString &fileName, const QList<SvgExportPage> &pages, qreal dpi, QString &error)
+{
+  if (pages.isEmpty()) {
+    error = QObject::tr("No pages to export.");
+    return false;
+  }
+
+  static const QRegularExpression titleRx(QStringLiteral("<title>.*?</title>|<desc>.*?</desc>"),
+                                          QRegularExpression::DotMatchesEverythingOption);
+  static const QRegularExpression idRx(QStringLiteral("\\bid=\"([^\"]*)\""));
+  static const QRegularExpression urlRx(QStringLiteral("url\\(#([^)]*)\\)"));
+  static const QRegularExpression hrefRx(QStringLiteral("href=\"#([^\"]*)\""));
+  // QSvgGenerator carries stale clip paths over to later items (an assembly
+  // image clipped to the page number rectangle), and nothing on a page needs
+  // clipping: drop them, and the empty groups the generator leaves behind.
+  static const QRegularExpression clipUseRx(QStringLiteral(" clip-path=\"url\\(#[^)]*\\)\""));
+  static const QRegularExpression clipDefRx(QStringLiteral("<clipPath\\b.*?</clipPath>"),
+                                            QRegularExpression::DotMatchesEverythingOption);
+  static const QRegularExpression emptyGroupRx(QStringLiteral("<g\\b[^>]*>\\s*</g>"));
+  static const QRegularExpression emptyDefsRx(QStringLiteral("<defs>\\s*</defs>"));
+  static const QRegularExpression blankLinesRx(QStringLiteral("\\n\\s*\\n"));
+
+  const qreal gap = qMax(pages.first().width, pages.first().height) * 0.05;
+  QString namedPages, layers;
+  qreal x = 0.0;
+  for (const SvgExportPage &page : pages) {
+    const QString doc = QString::fromUtf8(page.data);
+    int start = doc.indexOf(QLatin1String("<svg"));
+    start = start < 0 ? -1 : doc.indexOf(QLatin1Char('>'), start);
+    const int end = doc.lastIndexOf(QLatin1String("</svg>"));
+    if (start < 0 || end <= start) {
+      error = QObject::tr("Page %1 could not be converted to SVG.").arg(page.number);
+      return false;
+    }
+    QString content = doc.mid(start + 1, end - start - 1);
+    content.remove(titleRx);
+    content.remove(clipUseRx);
+    content.remove(clipDefRx);
+    content.remove(emptyDefsRx);
+    for (int pass = 0; pass < 8; pass++) { // nested empty groups
+      const int length = content.size();
+      content.remove(emptyGroupRx);
+      if (content.size() == length)
+        break;
+    }
+    content.replace(blankLinesRx, QStringLiteral("\n"));
+
+    // ids (gradients, patterns, clip paths) must stay unique across pages
+    const QString prefix = QString("p%1_").arg(page.number);
+    content.replace(idRx,   QString("id=\"%1\\1\"").arg(prefix));
+    content.replace(urlRx,  QString("url(#%1\\1)").arg(prefix));
+    content.replace(hrefRx, QString("href=\"#%1\\1\"").arg(prefix));
+
+    namedPages += QString("    <inkscape:page id=\"page%1\" inkscape:label=\"Page %1\" x=\"%2\" y=\"0\" width=\"%3\" height=\"%4\" />\n")
+                    .arg(page.number).arg(x).arg(page.width).arg(page.height);
+    layers += QString("  <g id=\"layer%1\" inkscape:groupmode=\"layer\" inkscape:label=\"Page %1\" transform=\"translate(%2,0)\">\n")
+                .arg(page.number).arg(x);
+    layers += content;
+    layers += QLatin1String("\n  </g>\n");
+    x += page.width + gap;
+  }
+
+  // the first page defines the document size, in millimetres for its physical size
+  const SvgExportPage &first = pages.first();
+  const qreal mmPerPx = dpi > 0.0 ? 25.4 / dpi : 25.4 / 96.0;
+  QString svg;
+  svg += QLatin1String("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
+  svg += QString("<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"\n"
+                 "     xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\"\n"
+                 "     xmlns:sodipodi=\"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd\"\n"
+                 "     version=\"1.1\" width=\"%1mm\" height=\"%2mm\" viewBox=\"0 0 %3 %4\">\n")
+           .arg(first.width * mmPerPx, 0, 'f', 3).arg(first.height * mmPerPx, 0, 'f', 3)
+           .arg(first.width).arg(first.height);
+  svg += QString("  <title>%1</title>\n").arg(QFileInfo(fileName).completeBaseName().toHtmlEscaped());
+  svg += QLatin1String("  <sodipodi:namedview id=\"namedview1\" pagecolor=\"#ffffff\" bordercolor=\"#666666\" inkscape:document-units=\"mm\">\n");
+  svg += namedPages;
+  svg += QLatin1String("  </sodipodi:namedview>\n");
+  svg += layers;
+  svg += QLatin1String("</svg>\n");
+
+  QFile file(fileName);
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    error = file.errorString();
+    return false;
+  }
+  const QByteArray bytes = svg.toUtf8();
+  if (file.write(bytes) != bytes.size()) {
+    error = file.errorString();
+    return false;
+  }
+  return true;
+}
+
+} // namespace
+
 void Gui::exportAsStlDialog() {
   gui->exportAsDialog(EXPORT_STL);
 }
@@ -525,7 +642,7 @@ bool Gui::exportAsDialog(ExportMode m)
       break;
       case EXPORT_PNG:
         emit gui->setExportingSig(true);
-        gui->exportAs(".png");
+        gui->exportAs(Gui::exportSvg ? ".svg" : ".png");
       break;
       case EXPORT_JPG:
         emit gui->setExportingSig(true);
@@ -1479,11 +1596,17 @@ void Gui::exportAs(const QString &_suffix)
   QString suffix = QString(_suffix).replace(".","").toUpper();
   QString directoryName = Gui::m_saveDirectoryName.isEmpty() ? QDir::currentPath() : Gui::m_saveDirectoryName;
 
+  const bool svg = suffix == "SVG";
+
   QString type;
   if (suffix == "PNG" ||
       suffix == "JPG" ||
       suffix == "BMP") {
       type    = tr("page image");
+  }
+  else
+  if (svg) {
+      type    = tr("document");
   }
   else
   if (suffix == "STL" ||
@@ -1616,6 +1739,47 @@ void Gui::exportAs(const QString &_suffix)
   // Support transparency for formats that can handle it, but use white for those that can't.
   bool fillPng = suffix.compare("png", Qt::CaseInsensitive) == 0;
 
+  // SVG: every page is drawn into its own SVG document, all are combined at the end
+  QList<SvgExportPage> svgPages;
+  auto renderSvgPage = [&]()
+  {
+      gui->getExportPageSize(pageWidthPx, pageHeightPx);
+      const QRectF boundingRect(0.0, 0.0, int(pageWidthPx), int(pageHeightPx));
+      const QRect bounding(0, 0, int(pageWidthPx), int(pageHeightPx));
+      gui->KexportView.setMinimumSize(bounding.size());
+      gui->KexportView.setMaximumSize(bounding.size());
+      gui->KexportView.setGeometry(bounding);
+      gui->KexportView.setSceneRect(boundingRect);
+      gui->KexportView.centerOn(boundingRect.center());
+      Gui::clearPage();
+
+      QBuffer buffer;
+      buffer.open(QIODevice::WriteOnly);
+#if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
+      QSvgGenerator generator(QSvgGenerator::SvgVersion::Svg11);
+#else
+      QSvgGenerator generator;
+#endif
+      generator.setOutputDevice(&buffer);
+      generator.setSize(bounding.size());
+      generator.setViewBox(boundingRect);
+      // fonts are given in points: convert them with the same logical DPI as
+      // the QImage the PNG export draws into, so text keeps its size on the page
+      generator.setResolution(QImage(1, 1, QImage::Format_ARGB32).logicalDpiY());
+
+      QPainter painter;
+      painter.begin(&generator);
+      painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+      dpFlags.printing = true;
+      Gui::drawPage(dpFlags);
+      gui->KexportScene.setSceneRect(boundingRect);
+      gui->KexportScene.render(&painter, boundingRect, boundingRect);
+      painter.end();
+      Gui::clearPage();
+
+      svgPages.append({ buffer.data(), boundingRect.width(), boundingRect.height(), Gui::displayPageNum });
+  };
+
   // calculate device pixel ratio
   qreal dpr = Gui::exportPixelRatio;
 
@@ -1677,6 +1841,10 @@ void Gui::exportAs(const QString &_suffix)
               dpFlags.printing = false;
               Gui::drawPage(dpFlags);
               Gui::clearPage();
+
+          } else if (svg) {
+
+              renderSvgPage();
 
           } else {
               // determine size of output image, in pixels
@@ -1799,6 +1967,10 @@ void Gui::exportAs(const QString &_suffix)
               Gui::drawPage(dpFlags);
               Gui::clearPage();
 
+          } else if (svg) {
+
+              renderSvgPage();
+
           } else {
               // determine size of output image, in pixels
               gui->getExportPageSize(pageWidthPx, pageHeightPx);
@@ -1873,6 +2045,17 @@ void Gui::exportAs(const QString &_suffix)
       }
       if (Preferences::modeGUI)
           gui->m_progressDialog->setValue(printPages.count());
+    }
+
+    // write the pages as one Inkscape multi-page SVG document
+    if (svg) {
+      const QString svgFile = QDir::toNativeSeparators(directoryName + QDir::separator() + fileInfo.completeBaseName() + ".svg");
+      const qreal dpi = resolutionType() == DPI ? qreal(resolution()) : qreal(resolution()) * 2.54;
+      QString svgError;
+      if (writeInkscapeSvg(svgFile, svgPages, dpi, svgError))
+        emit gui->messageSig(LOG_INFO, tr("Exported %1 page(s) to SVG document %2").arg(svgPages.size()).arg(svgFile));
+      else
+        emit gui->messageSig(LOG_ERROR, tr("Failed to export SVG document:<br>[%1].<br>Reason: %2.").arg(svgFile, svgError));
     }
 
     // hide progress bar

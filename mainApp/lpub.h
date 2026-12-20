@@ -487,6 +487,7 @@ public:
   static int      pageDirection;        // page processing direction
   static int      savePrevStepPosition; // indicate the previous step position between current and previous steps  - used for fade/highlight steps and to roll back after exporting or an error.
   static bool     resetCache;           // reset model, fade and highlight parts
+  static bool     exportSvg;            // export pages as one Inkscape multi-page SVG
   static QString  saveFileName;         // user specified output file Name [commandline only]
 
   static QList<Where> topOfPages;       // topOfStep list of modelName and lineNumber for each page
@@ -1989,6 +1990,7 @@ private slots:
     void exportAsPngDialog();
     void exportAsJpgDialog();
     void exportAsBmpDialog();
+    void exportAsSvgDialog();
     void exportAsStlDialog();
     void exportAsPovDialog();
     void exportAs3dsDialog();

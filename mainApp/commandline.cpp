@@ -766,6 +766,11 @@ int LPub::processCommandLine()
                   if (exportOption == QLatin1String("png"))
                      mode = EXPORT_PNG;
                   else
+                  if (exportOption == QLatin1String("svg")) {
+                     Gui::exportSvg = true; // one Inkscape multi-page SVG, drawn as for PNG
+                     mode = EXPORT_PNG;
+                  }
+                  else
                   if (exportOption == QLatin1String("jpg"))
                      mode = EXPORT_JPG;
                   else

@@ -6,6 +6,7 @@ QT      += widgets
 QT      += opengl
 QT      += network
 QT      += xml
+QT      += svg
 QT      += concurrent
 QT      *= printsupport
 CONFIG  += warn_on

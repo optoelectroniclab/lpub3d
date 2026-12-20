@@ -142,6 +142,7 @@ qreal        Gui::exportPixelRatio;       // export resolution pixel density
 bool         Gui::saveProjection;         // saved projection when temporarily switching to Native renderer
 bool         Gui::buildModJumpForward;    // parse build mods in countPage call - special case for jump forward
 bool         Gui::resetCache;             // reset model, fade and highlight parts
+bool         Gui::exportSvg = false;      // export pages as one Inkscape multi-page SVG
 bool         Gui::submodelIconsLoaded;    // load submodel images
 bool         Gui::suspendFileDisplay;     // when true, the endMacro() call will not call displayPage()
 
@@ -5082,6 +5083,13 @@ void Gui::createActions()
     lpub->actions.insert(exportBmpAct->objectName(), Action(QStringLiteral("File.Export As.Bitmap Images"), exportBmpAct));
     connect(exportBmpAct, SIGNAL(triggered()), gui, SLOT(exportAsBmpDialog()));
 
+    QAction *exportSvgAct = new QAction(QIcon(":/resources/exportpng.png"),tr("&SVG Document (Inkscape, multi-page)..."), gui);
+    exportSvgAct->setObjectName("exportSvgAct.1");
+    exportSvgAct->setStatusTip(tr("Export your document as one editable SVG file with one Inkscape page per instruction page"));
+    exportSvgAct->setEnabled(false);
+    lpub->actions.insert(exportSvgAct->objectName(), Action(QStringLiteral("File.Export As.SVG Document"), exportSvgAct));
+    connect(exportSvgAct, SIGNAL(triggered()), gui, SLOT(exportAsSvgDialog()));
+
     QAction *exportHtmlAct = new QAction(QIcon(":/resources/html32.png"),tr("&HTML Part List..."), gui);
     exportHtmlAct->setObjectName("exportHtmlAct.1");
     exportHtmlAct->setShortcut(QStringLiteral("Alt+6"));
@@ -6690,6 +6698,7 @@ void Gui::enableActions()
   gui->getAct("exportPngAct.1")->setEnabled(true);
   gui->getAct("exportJpgAct.1")->setEnabled(true);
   gui->getAct("exportBmpAct.1")->setEnabled(true);
+  gui->getAct("exportSvgAct.1")->setEnabled(true);
   gui->getAct("loadStatusAct.1")->setEnabled(true);
   gui->getAct("recountPartsAct.1")->setEnabled(true);
   gui->getAct("pageSetupAct.1")->setEnabled(true);
@@ -6798,6 +6807,7 @@ void Gui::disableActions()
   gui->getAct("exportPngAct.1")->setEnabled(false);
   gui->getAct("exportJpgAct.1")->setEnabled(false);
   gui->getAct("exportBmpAct.1")->setEnabled(false);
+  gui->getAct("exportSvgAct.1")->setEnabled(false);
   gui->getAct("loadStatusAct.1")->setEnabled(false);
   gui->getAct("recountPartsAct.1")->setEnabled(false);
   gui->getAct("pageSetupAct.1")->setEnabled(false);
@@ -6953,6 +6963,7 @@ void Gui::createMenus()
     exportMenu->addAction(gui->getAct("exportJpgAct.1"));
 #ifdef Q_OS_WIN
     exportMenu->addAction(gui->getAct("exportBmpAct.1"));
+    exportMenu->addAction(gui->getAct("exportSvgAct.1"));
 #endif
     exportMenu->addSeparator();
     exportMenu->addAction(gui->getAct("exportObjAct.1"));

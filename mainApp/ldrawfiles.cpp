@@ -1947,7 +1947,7 @@ void LDrawFile::loadMPDFile(const QString &fileName, bool externalFile)
             endStepMetaMissing = true;
         eof = smLine.contains(_fileRegExp[EOF_RX]);  //end of submodel file
 
-        smLineNum = (sof ? 0 : smLineNum++);
+        smLineNum = sof ? 0 : smLineNum + 1; // was 'smLineNum++', which assigned the old value: the counter never advanced
 
         // load LDCad groups
         if (!ldcadGroupsLoaded) {

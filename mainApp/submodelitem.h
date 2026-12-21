@@ -227,6 +227,12 @@ public:
   QPointF        point;
   int            grabHeight;
 
+  // scale with the corner grabbers
+  Grabber       *cornerGrabbers[4];
+  QSizeF         resizeBaseSize;
+  QPointF        resizeAnchor;
+  qreal          resizeScale;
+
   SubModelBackgroundItem(
     SubModel      *_subModel,
     int             width,
@@ -258,9 +264,11 @@ protected:
   virtual void hoverLeaveEvent(QGraphicsSceneHoverEvent* event);
   virtual void contextMenuEvent(QGraphicsSceneContextMenuEvent *event);
   virtual void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget);
+  QVariant itemChange(GraphicsItemChange change, const QVariant &value) override;
 
   //-----------------------------------------
 
+  void whichGrabber(int which) override;
   virtual void resize(QPointF);
   virtual void change();
   virtual QRectF currentRect();

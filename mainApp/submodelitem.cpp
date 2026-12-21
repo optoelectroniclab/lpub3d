@@ -1579,6 +1579,9 @@ SubModelBackgroundItem::SubModelBackgroundItem(
   grabHeight = height;
 
   grabber = nullptr;
+  for (Grabber *&g : cornerGrabbers)
+    g = nullptr;
+  resizeScale = 1.0;
   grabbersVisible = false;
 
   parentRelativeType = _parentRelativeType;
@@ -1620,26 +1623,83 @@ SubModelBackgroundItem::SubModelBackgroundItem(
 
 void SubModelBackgroundItem::placeGrabbers()
 {
-  if (grabbersVisible) {
-      if (grabber) {
-        scene()->removeItem(grabber);
-        grabber = nullptr;
-      }
-    grabbersVisible = false;
+  if (!scene() || !subModel)
     return;
-  }
 
-  QRectF rect = currentRect();
+  const bool show = isSelected() && (flags() & QGraphicsItem::ItemIsMovable);
+  const QRectF rect = mapRectToParent(boundingRect());
+  QGraphicsItem *parent = myParentItem();
+
+  // bottom grabber: constrain the height
   point = QPointF(rect.left() + rect.width()/2,rect.bottom());
   if (grabber == nullptr) {
-    grabber = new Grabber(BottomInside,this,myParentItem());
+    grabber = new Grabber(BottomInside,this,parent);
     grabber->setData(ObjectId, SubmodelGrabberObj);
     grabber->top        = subModel->top;
     grabber->bottom     = subModel->bottom;
     grabber->stepNumber = subModel->step ? subModel->step->stepNumber.number : 0;
-    grabbersVisible     = true;
+    grabber->setToolTip(QObject::tr("Drag to change the height"));
+    grabber->setScreenSize();
+    if (!parent)
+      scene()->addItem(grabber);
   }
-  grabber->setPos(point.x()-grabSize()/2,point.y()-grabSize()/2);
+  grabber->setPos(point);
+  grabber->setVisible(show);
+
+  // corner grabbers: scale the submodel preview
+  const QPointF corners[4] = { rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft() };
+  const int which[4] = { TopLeftOutsideCorner, TopRightOutsideCorner, BottomRightOutsideCorner, BottomLeftOutsideCorner };
+  for (int i = 0; i < 4; i++) {
+    if (cornerGrabbers[i] == nullptr) {
+      cornerGrabbers[i] = new Grabber(which[i],this,parent);
+      cornerGrabbers[i]->setData(ObjectId, SubmodelGrabberObj);
+      cornerGrabbers[i]->top        = subModel->top;
+      cornerGrabbers[i]->bottom     = subModel->bottom;
+      cornerGrabbers[i]->stepNumber = grabber->stepNumber;
+      cornerGrabbers[i]->setToolTip(QObject::tr("Drag to resize the submodel preview"));
+      cornerGrabbers[i]->setScreenSize();
+      if (!parent)
+        scene()->addItem(cornerGrabbers[i]);
+    }
+    cornerGrabbers[i]->setPos(corners[i]);
+    cornerGrabbers[i]->setVisible(show);
+  }
+  grabbersVisible = show;
+}
+
+QVariant SubModelBackgroundItem::itemChange(GraphicsItemChange change, const QVariant &value)
+{
+  if (change == ItemSelectedHasChanged)
+    placeGrabbers();
+  return QGraphicsPixmapItem::itemChange(change,value);
+}
+
+void SubModelBackgroundItem::whichGrabber(int which)
+{
+  selectedGrabber = which;
+  sizeChanged     = false;
+  if (which == BottomInside)
+    return;
+
+  position       = pos();
+  resizeScale    = 1.0;
+  resizeBaseSize = boundingRect().size();
+  setTransform(QTransform()); // start unscaled
+  const QRectF rect = mapRectToParent(boundingRect());
+  switch (which) {
+  case TopLeftOutsideCorner:
+    resizeAnchor = rect.bottomRight();
+    break;
+  case TopRightOutsideCorner:
+    resizeAnchor = rect.bottomLeft();
+    break;
+  case BottomRightOutsideCorner:
+    resizeAnchor = rect.topLeft();
+    break;
+  default: // BottomLeftOutsideCorner
+    resizeAnchor = rect.topRight();
+    break;
+  }
 }
 
 void SubModelBackgroundItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
@@ -1647,10 +1707,6 @@ void SubModelBackgroundItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
   mouseIsDown = true;
   position = pos();
   positionChanged = false;
-  // we only want to toggle the grabbers off on second left mouse click
-  if (event->button() != Qt::LeftButton) {
-    grabbersVisible = false;
-  }
   QGraphicsItem::mousePressEvent(event);
   placeGrabbers();
 }
@@ -1916,6 +1972,45 @@ void SubModelBackgroundItem::resize(QPointF grabbed)
   if (!subModel)
       return;
 
+  if (selectedGrabber != BottomInside) {
+    const qreal w0 = resizeBaseSize.width();
+    const qreal h0 = resizeBaseSize.height();
+    if (w0 < 1.0 || h0 < 1.0)
+      return;
+
+    const QPointF p = parentItem() ? parentItem()->mapFromScene(grabbed) : grabbed;
+
+    // follow the mouse in the dominant direction, keep the aspect ratio
+    qreal scale = qMax(qAbs(p.x() - resizeAnchor.x()) / w0,
+                       qAbs(p.y() - resizeAnchor.y()) / h0);
+    scale = qBound(16.0 / qMin(w0, h0), scale, 20.0);
+
+    const qreal w = w0 * scale;
+    const qreal h = h0 * scale;
+    QPointF topLeft;
+    switch (selectedGrabber) {
+    case TopLeftOutsideCorner:
+      topLeft = resizeAnchor - QPointF(w, h);
+      break;
+    case TopRightOutsideCorner:
+      topLeft = QPointF(resizeAnchor.x(), resizeAnchor.y() - h);
+      break;
+    case BottomRightOutsideCorner:
+      topLeft = resizeAnchor;
+      break;
+    default: // BottomLeftOutsideCorner
+      topLeft = QPointF(resizeAnchor.x() - w, resizeAnchor.y());
+      break;
+    }
+
+    setTransform(QTransform::fromScale(scale, scale));
+    QGraphicsPixmapItem::setPos(topLeft - boundingRect().topLeft() * scale);
+    resizeScale = scale;
+    sizeChanged = true;
+    placeGrabbers();
+    return;
+  }
+
   // recalculate corners Y
 
   point = grabbed;
@@ -1944,7 +2039,7 @@ void SubModelBackgroundItem::resize(QPointF grabbed)
   subModel->positionChildren(int(height),scaleX,scaleY);
 
   point = QPoint(int(pos().x()+width/2),int(pos().y()+height));
-  grabber->setPos(point.x()-grabSize()/2,point.y()-grabSize()/2);
+  grabber->setPos(point);
 
   resetTransform();
   setTransform(QTransform::fromScale(scaleX,scaleY),true);
@@ -1961,6 +2056,46 @@ void SubModelBackgroundItem::resize(QPointF grabbed)
 
 void SubModelBackgroundItem::change()
 {
+  if (selectedGrabber != BottomInside) {
+    if (!sizeChanged || !subModel)
+      return;
+    sizeChanged = false;
+
+    const qreal scale = resizeScale;
+    resizeScale = 1.0;
+    if (qAbs(scale - 1.0) < 0.01) {
+      setTransform(QTransform());
+      QGraphicsPixmapItem::setPos(position);
+      placeGrabbers();
+      return;
+    }
+
+    beginMacro(QString("ResizeSubModel"));
+
+    // keep the resized preview where it is on the page
+    const QPointF delta = pos() - position;
+    const bool moved = qAbs(delta.x()) >= 0.5 || qAbs(delta.y()) >= 0.5; // the anchored corner may shift by rounding only
+    if (moved && subModel->relativeToSize[0] > 0 && subModel->relativeToSize[1] > 0) {
+      PlacementData placementData = placement.value();
+      placementData.offsets[0] += float(delta.x()/subModel->relativeToSize[0]);
+      placementData.offsets[1] += float(delta.y()/subModel->relativeToSize[1]);
+      placement.setValue(placementData);
+
+      Where here, bottom;
+      if (subModel->autoRange(here, bottom))
+        here = bottom;
+      changePlacementOffset(here,&placement,subModel->parentRelativeType);
+    }
+
+    // new size: model scale of the submodel preview, local to its step
+    FloatMeta scaleMeta = subModel->subModelMeta.modelScale;
+    scaleMeta.setValue(float(qreal(scaleMeta.value()) * scale));
+    setMetaTopOf(subModel->top,subModel->bottom,&scaleMeta,1/*append*/,subModel->step != nullptr/*local*/,false/*askLocal*/);
+
+    endMacro();
+    return;
+  }
+
   ConstrainData constrainData;
 
   constrainData.type = ConstrainData::PliConstrainHeight;

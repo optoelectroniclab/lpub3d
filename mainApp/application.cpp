@@ -865,6 +865,8 @@ int REV = QString::fromLatin1(VER_REVISION_STR).toInt();
                 fprintf(stdout, "%s", qUtf8Printable(tr("  -scc, --stud-cylinder-color <#AARRGGBB>: High contrast stud cylinder color.\n")));
                 fprintf(stdout, "%s", qUtf8Printable(tr("  -ss, --stud-style <id>: Set the stud style 0=Plain, 1=Thin Lines Logo, 2=Outline Logo,\n         3=Sharp Top Logo, 4=Rounded Top Logo, 5=Flattened Logo, 6=High Contrast,\n         7=High Contrast with Logo.\n")));
                 fprintf(stdout, "%s", qUtf8Printable(tr("  -v, --version: Output LPub3D version information and exit.\n")));
+                fprintf(stdout, "%s", qUtf8Printable(tr("  -bw, --white-boxes: Export parts list and callout backgrounds in white. Default is off.\n")));
+                fprintf(stdout, "%s", qUtf8Printable(tr("  -pw, --white-page: Export the page background in white. Default is off.\n")));
                 fprintf(stdout, "%s", qUtf8Printable(tr("  -x, --clear-cache: Reset the LDraw file and image caches. Used with export-option\n        change. Default is off.\n")));
                 fprintf(stdout, "\n");
                 fprintf(stdout, "%s", qUtf8Printable(tr("[Visual Editor Options]\n")));

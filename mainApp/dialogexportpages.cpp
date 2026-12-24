@@ -250,6 +250,15 @@ DialogExportPages::DialogExportPages(QWidget *parent) :
     break;
     }
 
+    if (hasPageBackground()) {
+        const bool print = Gui::m_exportMode == PRINT_FILE;
+        QSettings Settings;
+        ui->checkBoxWhitePage->setChecked(Settings.value(whitePageKey(print), false).toBool());
+        ui->checkBoxWhiteBoxes->setChecked(Settings.value(whiteBoxesKey(print), false).toBool());
+    } else {
+        ui->groupBoxBackground->hide();
+    }
+
     connect(new FocusWatcher(ui->lineEditPageRange), SIGNAL(focusChanged(bool)),
             this,                                    SLOT(  lineEditPageRangeFocusChanged(bool)));
 
@@ -354,6 +363,35 @@ bool DialogExportPages::pdfPageImage()
 {
     bool ok = ui->spinPixelRatio->value() > 1.0 || ui->spinPixelRatio->value() < 1.0 ? Preferences::pdfPageImage : true;
     return ui->checkBoxPdfPageImage->isChecked() && ok;
+}
+
+bool DialogExportPages::whitePage() {
+    return hasPageBackground() && ui->checkBoxWhitePage->isChecked();
+}
+
+bool DialogExportPages::whiteBoxes() {
+    return hasPageBackground() && ui->checkBoxWhiteBoxes->isChecked();
+}
+
+bool DialogExportPages::hasPageBackground() {
+    switch (Gui::m_exportMode) {
+    case PRINT_FILE:
+    case EXPORT_PDF:
+    case EXPORT_PNG:
+    case EXPORT_JPG:
+    case EXPORT_BMP:
+        return true;
+    default:
+        return false;
+    }
+}
+
+QString DialogExportPages::whitePageKey(bool print) {
+    return QString("%1/%2").arg(DEFAULTS, print ? "PrintWhitePage" : "ExportWhitePage");
+}
+
+QString DialogExportPages::whiteBoxesKey(bool print) {
+    return QString("%1/%2").arg(DEFAULTS, print ? "PrintWhiteBoxes" : "ExportWhiteBoxes");
 }
 
 qreal DialogExportPages::exportPixelRatio() {

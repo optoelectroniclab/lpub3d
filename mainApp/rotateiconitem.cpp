@@ -24,6 +24,7 @@
 #include <QGraphicsRectItem>
 #include <QGraphicsSceneContextMenuEvent>
 #include "rotateiconitem.h"
+#include "backgrounditem.h"
 #include "commonmenus.h"
 #include "step.h"
 #include "ranges.h"
@@ -139,6 +140,7 @@ void RotateIconItem::setRotateIconImage(QPixmap *pixmap)
   BorderData     borderData     = border.valuePixels();
   BorderData     arrowData      = arrow.valuePixels();
   BackgroundData backgroundData = background.value();
+  BackgroundItem::applyExportWhite(backgroundData, false/*isPage*/);
 
   int saveFill = backgroundData.stretch;
   int saveBorderType = borderData.type;

@@ -17,6 +17,9 @@
 
 #include <QPrintDialog>
 #include <QPrintPreviewDialog>
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QVBoxLayout>
 #include <QSettings>
 #include <QPainter>
 #include <QPrinter>
@@ -40,6 +43,7 @@
 #include "lpub.h"
 #include "progress_dialog.h"
 #include "dialogexportpages.h"
+#include "backgrounditem.h"
 #include "messageboxresizable.h"
 
 // Set to enable print/export trace logging
@@ -576,6 +580,51 @@ void Gui::exportAsObjDialog() {
   gui->exportAsDialog(EXPORT_WAVEFRONT);
 }
 
+namespace {
+
+// white backgrounds apply to one export or print job only
+void clearWhiteBackgrounds()
+{
+  BackgroundItem::exportWhitePage  = false;
+  BackgroundItem::exportWhiteBoxes = false;
+}
+
+void setWhiteBackgrounds(bool print, bool page, bool boxes)
+{
+  BackgroundItem::exportWhitePage  = page;
+  BackgroundItem::exportWhiteBoxes = boxes;
+  QSettings Settings;
+  Settings.setValue(DialogExportPages::whitePageKey(print), page);
+  Settings.setValue(DialogExportPages::whiteBoxesKey(print), boxes);
+}
+
+// asked before the system print dialog, which cannot show our own options
+bool printBackgroundDialog(QWidget *parent)
+{
+  QSettings Settings;
+  QDialog dialog(parent);
+  dialog.setWindowTitle(QObject::tr("Print Background"));
+  QVBoxLayout *layout = new QVBoxLayout(&dialog);
+  QCheckBox *page  = new QCheckBox(QObject::tr("White page background"), &dialog);
+  QCheckBox *boxes = new QCheckBox(QObject::tr("White parts list and callout backgrounds"), &dialog);
+  page->setToolTip(QObject::tr("Applies to this printout only. The document is not changed."));
+  boxes->setToolTip(page->toolTip());
+  page->setChecked(Settings.value(DialogExportPages::whitePageKey(true), false).toBool());
+  boxes->setChecked(Settings.value(DialogExportPages::whiteBoxesKey(true), false).toBool());
+  QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  layout->addWidget(page);
+  layout->addWidget(boxes);
+  layout->addWidget(buttons);
+  if (dialog.exec() != QDialog::Accepted)
+    return false;
+  setWhiteBackgrounds(true, page->isChecked(), boxes->isChecked());
+  return true;
+}
+
+} // namespace
+
 bool Gui::exportAsDialog(ExportMode m)
 {
   Gui::messageList.clear();
@@ -614,6 +663,11 @@ bool Gui::exportAsDialog(ExportMode m)
       Gui::exportPixelRatio = dialog->exportPixelRatio();
 
       Gui::resetCache = dialog->resetCache();
+
+      if (DialogExportPages::hasPageBackground())
+        setWhiteBackgrounds(m == PRINT_FILE, dialog->whitePage(), dialog->whiteBoxes());
+      else
+        clearWhiteBackgrounds();
 
       QSettings Settings;
       if (Preferences::ignoreMixedPageSizesMsg != dialog->ignoreMixedPageSizesMsg())
@@ -675,6 +729,9 @@ bool Gui::exportAsDialog(ExportMode m)
       default:
       break;
       }
+      // a preview draws its pages later and clears these itself
+      if (Preferences::modeGUI)
+        clearWhiteBackgrounds();
     }
 
   return true;
@@ -2655,6 +2712,9 @@ void Gui::showExportedFile()
 
 void Gui::ShowPrintDialog()
 {
+    if (! printBackgroundDialog(gui))
+        return;
+
     int PageCount = Gui::maxPages;
 
     QPrinter Printer(QPrinter::HighResolution);
@@ -2668,6 +2728,8 @@ void Gui::ShowPrintDialog()
         exportPdf = exportPreview = false;
         Print(&Printer);
     }
+
+    clearWhiteBackgrounds();
 }
 
 void Gui::TogglePdfExportPreview()
@@ -2722,6 +2784,8 @@ void Gui::TogglePrintPreview(ExportMode m)
     connect(gui,     SIGNAL(hidePreviewDialogSig()),   &Preview, SLOT(hide()));
 
     int rc = Preview.exec();
+
+    clearWhiteBackgrounds();
 
     if (exportPdf) {
         emit gui->messageSig(LOG_STATUS, tr("PDF export preview result is %1")

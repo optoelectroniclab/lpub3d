@@ -40,9 +40,23 @@
 #include <QDir>
 #include <QFile>
 #include "color.h"
+#include "lpub.h"
 
 #include "lpub_object.h"
 #include "declarations.h"
+
+bool BackgroundItem::exportWhitePage  = false;
+bool BackgroundItem::exportWhiteBoxes = false;
+
+void BackgroundItem::applyExportWhite(BackgroundData &data, bool isPage)
+{
+  if (! Gui::exporting() || data.type == BackgroundData::BgTransparent)
+      return;
+  if (isPage ? exportWhitePage : exportWhiteBoxes) {
+      data.type   = BackgroundData::BgColor;
+      data.string = QStringLiteral("#FFFFFF");
+  }
+}
 
 void BackgroundItem::setBackground(
     QPixmap         *pixmap,
@@ -66,6 +80,8 @@ void BackgroundItem::setBackground(
 
   BorderData     borderData     = _border.valuePixels();
   BackgroundData backgroundData = _background.value();
+
+  applyExportWhite(backgroundData, _parentRelativeType == PageType);
 
   if (_parentRelativeType == PageType &&
      (Preferences::snapToGrid ||

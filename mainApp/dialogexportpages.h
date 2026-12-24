@@ -38,6 +38,13 @@ public:
   bool ignoreMixedPageSizesMsg();
   bool doNotShowPageProcessDlg();
   bool pdfPageImage();
+  bool whitePage();
+  bool whiteBoxes();
+  // true if the export draws instruction pages, i.e. has page backgrounds
+  static bool hasPageBackground();
+  // remembered separately for printing and for export files
+  static QString whitePageKey(bool print);
+  static QString whiteBoxesKey(bool print);
   int pageDisplayPause();
   void groupBoxPixelRatio(bool);
   qreal exportPixelRatio();

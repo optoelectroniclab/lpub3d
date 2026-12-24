@@ -57,6 +57,14 @@ public:
   int             submodelLevel;
   PlacementType   parentRelativeType;
 
+  // Export and print only: draw page / box (parts list, callout, BOM, submodel
+  // preview, rotate icon) backgrounds white. Never affects the page on screen.
+  static bool     exportWhitePage;
+  static bool     exportWhiteBoxes;
+
+  // replace a visible background with white if requested for the current export
+  static void applyExportWhite(BackgroundData &data, bool isPage);
+
   BackgroundItem(){}
 
   void setBackground(

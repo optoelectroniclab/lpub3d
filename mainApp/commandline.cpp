@@ -20,6 +20,7 @@
 #include "lc_library.h"
 #include "lc_application.h"
 #include "lpub.h"
+#include "backgrounditem.h"
 
 int LPub::processCommandLine()
 {
@@ -433,6 +434,12 @@ int LPub::processCommandLine()
       else
       if (Param == QLatin1String("-x") || Param == QLatin1String("--clear-cache"))
         Gui::resetCache = true;
+      else
+      if (Param == QLatin1String("-pw") || Param == QLatin1String("--white-page"))
+        BackgroundItem::exportWhitePage = true;
+      else
+      if (Param == QLatin1String("-bw") || Param == QLatin1String("--white-boxes"))
+        BackgroundItem::exportWhiteBoxes = true;
       else
       if (Param == QLatin1String("-p") || Param == QLatin1String("--preferred-renderer"))
         ParseString(preferredRenderer, true);

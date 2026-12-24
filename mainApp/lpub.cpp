@@ -303,7 +303,7 @@ void Gui::deletePage()
 
 void Gui::insertDisplayModel()
 {
-  lpub->mi.insertPicture();
+  lpub->mi.insertDisplayModel();
 }
 
 void Gui::addPicture()

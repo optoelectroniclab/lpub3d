@@ -3125,27 +3125,43 @@ void MetaItem::insertDisplayModel()
       }
   }
 
-  QString meta = "0 !LPUB INSERT DISPLAY_MODEL";
+  // The display model gets a page of its own - at the end of the main model it shows the finished model.
+  Where here = Gui::topOfPages[Gui::displayPageNum];         //bottom of the current page
 
-  Where topOfStep = Gui::topOfPages[Gui::displayPageNum-1];
+  const QString title   = QString("%1 - Insert Display Model").arg(VER_PRODUCTNAME_STR);
+  const QString options = QString("At end of main model ?|At current page ?%1")
+                                  .arg(here.modelIndex ? QString("|At end of current model ?") : QString());
+  const int option = OptionDialog::getOption(title, options, nullptr);
+  if (option == AppendNoOption)
+      return;
 
-  scanPastGlobal(topOfStep);
+  if (option == AppendAtModel)
+      here = Where(lpub->ldrawFile.topLevelFile(), 0);
 
-  QString line = lpub->ldrawFile.readLine(topOfStep.modelName,topOfStep.lineNumber + 1); // appended line
-  QStringList argv;
-  split(line,argv);
-  bool skipStepMeta = (argv.size() >= 2 &&
-                       argv[0] == "0"   &&
-                       (argv[1] == "STEP" ||
-                        argv[1] == "ROTSTEP"));
+  static const QRegularExpression stepRx("^\\s*0\\s+(?:ROT)?STEP\\b");
+  static const QRegularExpression emptyRx("^\\s*(?:0\\s+NOFILE\\s*)?$");
 
-  QString pageMeta = "0 !LPUB INSERT PAGE";
-  Where here = topOfStep + 1;
+  // lines in the model excluding trailing empty lines
+  int endOfModel = lpub->ldrawFile.size(here.modelName);
+  while (endOfModel > 0 && lpub->ldrawFile.readLine(here.modelName, endOfModel - 1).contains(emptyRx))
+      endOfModel--;
+
+  // insert after the step command that closes the page or the model
+  here.lineNumber = option == AppendAtPage ? qMin(here.lineNumber + 1, endOfModel) : endOfModel;
+
+  const bool closeStep = here.lineNumber < 1 ||
+                         !lpub->ldrawFile.readLine(here.modelName, here.lineNumber - 1).contains(stepRx);
+
   beginMacro("InsertDisplayModel");
-  if (!skipStepMeta)
-      appendMeta(topOfStep,"0 STEP");
-  appendPage(pageMeta, here);
-  appendMeta(here,meta);
+  if (closeStep) {
+      insertMeta(here, "0 STEP");
+      here.lineNumber++;
+  }
+  insertMeta(here, "0 !LPUB INSERT PAGE");
+  here.lineNumber++;
+  insertMeta(here, "0 !LPUB INSERT DISPLAY_MODEL");
+  here.lineNumber++;
+  insertMeta(here, "0 STEP");
   endMacro();
 }
 

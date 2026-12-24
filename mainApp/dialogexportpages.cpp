@@ -50,7 +50,7 @@ DialogExportPages::DialogExportPages(QWidget *parent) :
     QRegularExpressionMatch match;
     startRx.setPattern("^(\\d+)(?:[\\w\\-\\,\\s]*)$");
     startRx.setPatternOptions(QRegularExpression::CaseInsensitiveOption);
-    endRx.setPattern("([^\\s|^,|^\\-|^a-zA-Z]\\d+)$");
+    endRx.setPattern("(\\d+)$");
     match = startRx.match(cleanRange);
     if (match.hasMatch()) {
         rangeMin = match.captured(1).toInt(&ok[0]);

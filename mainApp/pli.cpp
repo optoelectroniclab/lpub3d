@@ -1087,6 +1087,7 @@ int Pli::createPartImage(
         if (keySub || bom)
             renderImageName = QDir::toNativeSeparators(QString("%1/%2/%3%4.png").arg(QDir::currentPath(), imageDir, altNameKey, ptn[pT].typeName));
 
+        removeIfOlderThanLibrary(imageName);
         QFile part(imageName);
 
         // Populate viewerPliPartiKey variable
@@ -2624,6 +2625,7 @@ int Pli::partSizeLDViewSCall() {
                 ia.imageKeys[pT] << imageKey;
                 ia.imageNames[pT] << imageName;
 
+                removeIfOlderThanLibrary(imageName);
                 QFile part(imageName);
 
                 // Populate viewerPliPartiKey variable

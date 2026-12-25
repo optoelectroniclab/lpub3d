@@ -27,14 +27,31 @@ bool isMpd()
 bool isOlder(const QString &fileName,
   const QDateTime   &lastModified)
 {
-  return lpub->ldrawFile.older(fileName,lastModified);
+  return ! isOlderThanLibrary(lastModified) && lpub->ldrawFile.older(fileName,lastModified);
 }
 
 bool isOlder(
   const QStringList &parsedStack,
   const QDateTime   &lastModified)
 {
-  return lpub->ldrawFile.older(parsedStack,lastModified);
+  return ! isOlderThanLibrary(lastModified) && lpub->ldrawFile.older(parsedStack,lastModified);
+}
+
+bool isOlderThanLibrary(const QDateTime &lastModified)
+{
+  const QFileInfo library(Preferences::lpub3dLibFile);
+  if ( ! library.exists() || ! lastModified.isValid())
+    return false;
+  // a downloaded or copied archive can carry an old modification date, the creation date tells when it was installed
+  const QDateTime installed = library.birthTime();
+  const QDateTime changed   = library.lastModified();
+  return lastModified < (installed.isValid() ? qMax(installed,changed) : changed);
+}
+
+bool removeIfOlderThanLibrary(const QString &imageName)
+{
+  const QFileInfo image(imageName);
+  return image.exists() && isOlderThanLibrary(image.lastModified()) && QFile::remove(imageName);
 }
 
 bool modified(

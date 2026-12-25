@@ -32,6 +32,11 @@ bool isMpd();
 bool isOlder(const QString &, const QDateTime &);
 bool isOlder(const QStringList &, const QDateTime &);
 bool modified(const QStringList &, bool);
+
+// An image rendered before the parts library was installed or updated may show outdated or missing parts
+bool isOlderThanLibrary(const QDateTime &);
+// Remove the image file if it is older than the parts library, returns true if it was removed
+bool removeIfOlderThanLibrary(const QString &);
 bool modified(const QVector<int> &, bool);
 
 #endif

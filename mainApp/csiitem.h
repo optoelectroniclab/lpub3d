@@ -92,6 +92,8 @@ protected:
   void previewCsi(bool useDockable = false);
   QString writePreviewCsiFile(const QString &stepKey);
   void startRotateView();
+  bool isAssembledImage();
+  void keyPressEvent(QKeyEvent *event) override;
 
 private:
   void updatePointers(QPoint delta);

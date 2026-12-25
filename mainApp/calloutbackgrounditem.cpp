@@ -30,6 +30,7 @@
 
 #include "lpub.h"
 #include "callout.h"
+#include "csiitem.h"
 #include "calloutbackgrounditem.h"
 #include "pointer.h"
 #include "calloutpointeritem.h"
@@ -235,6 +236,21 @@ void CalloutBackgroundItem::contextMenuEvent(
   }
 }
 
+void CalloutBackgroundItem::keyPressEvent(QKeyEvent *event)
+{
+  // Del removes an assembled image from the page
+  const Qt::KeyboardModifiers mods = event->modifiers() & ~Qt::KeypadModifier;
+  if (event->key() == Qt::Key_Delete && mods == Qt::NoModifier &&
+      calloutMeta.begin.value() != CalloutBeginMeta::Unassembled) {
+    event->accept();
+    removeCallout(callout->modelName(),
+                  callout->topOfCallout(),
+                  callout->bottomOfCallout());
+    return; // the page is redrawn, do not touch this item anymore
+  }
+  event->ignore();
+}
+
 /*
  * When moving a callout, we want the tip of any pointers to stay still.  We
  * need to figure out how much the callout moved, and then compensate 
@@ -267,6 +283,22 @@ void CalloutBackgroundItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
   positionChanged = false;
   position = pos();
   QGraphicsItem::mousePressEvent(event);
+}
+
+void CalloutBackgroundItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event)
+{
+  // An assembled image leaves the mouse press to its callout, which therefore also gets
+  // the double click. Pass it on so the image can be rotated.
+  const QList<QGraphicsItem *> items = scene()->items(event->scenePos());
+  for (QGraphicsItem *item : items) {
+    if (CsiItem *csiItem = dynamic_cast<CsiItem *>(item)) {
+      mouseIsDown = false;
+      scene()->sendEvent(csiItem, event);
+      event->accept();
+      return;
+    }
+  }
+  PlacementBackgroundItem::mouseDoubleClickEvent(event);
 }
 
 void CalloutBackgroundItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
@@ -311,8 +343,21 @@ void CalloutBackgroundItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
 
       placement.setValue(placementData);
 
-      changePlacementOffset(callout->topOfCallout(),&placement,CalloutType,false,0);  
-      changePlacementOffset(callout->topOfCallout(),&placement,CalloutType,false,0);
+      // Update the placement of this callout and drop surplus placement lines (only the last one counts)
+      static const QRegularExpression placementRx("^\\s*0\\s+!*LPUB\\s+CALLOUT\\s+PLACEMENT\\s");
+      QList<Where> lines;
+      for (Where walk = callout->topOfCallout()+1; walk < callout->bottomOfCallout().lineNumber; ++walk) {
+        if (lpub->ldrawFile.readLine(walk.modelName,walk.lineNumber).contains(placementRx))
+          lines.append(walk);
+      }
+
+      if (lines.isEmpty()) {
+        changePlacementOffset(callout->topOfCallout(),&placement,CalloutType,false,0);
+      } else {
+        replaceMeta(lines.takeLast(),placement.format(false,false));
+        while (!lines.isEmpty())
+          deleteMeta(lines.takeLast());
+      }
     }
 
     gui->endMacro();

@@ -63,9 +63,11 @@ public:
   }
 
 protected:
+  void keyPressEvent(QKeyEvent *event) override;
   virtual void contextMenuEvent(QGraphicsSceneContextMenuEvent *event);
   virtual void mouseMoveEvent(QGraphicsSceneMouseEvent *event);
   virtual void mousePressEvent(QGraphicsSceneMouseEvent *event);
+  void mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) override;
   virtual void mouseReleaseEvent(QGraphicsSceneMouseEvent *event);
   virtual void hoverEnterEvent(QGraphicsSceneHoverEvent* event);
   virtual void hoverLeaveEvent(QGraphicsSceneHoverEvent* event);

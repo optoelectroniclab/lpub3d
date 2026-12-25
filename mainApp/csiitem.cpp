@@ -340,14 +340,16 @@ public:
                   lcPreview        *preview,
                   const Where      &topOfStep,
                   const Where      &bottomOfStep,
-                  const CameraAnglesMeta &cameraAngles)
+                  const CameraAnglesMeta &cameraAngles,
+                  bool              assembledImage)
         : QObject(view),
           mView(view),
           mWidget(widget),
           mPreview(preview),
           mTopOfStep(topOfStep),
           mBottomOfStep(bottomOfStep),
-          mCameraAngles(cameraAngles)
+          mCameraAngles(cameraAngles),
+          mAssembledImage(assembledImage)
     {
         active = this;
         float distance;
@@ -433,8 +435,17 @@ private:
             data.angles[0]       = float(qRound(latitude));
             data.angles[1]       = float(qRound(longitude));
             mCameraAngles.setValue(data);
-            lpub->mi.setMetaTopOf(mTopOfStep, mBottomOfStep, &mCameraAngles,
-                                  1/*append*/, true/*local*/, false/*askLocal*/);
+            const Where here = mCameraAngles.here();
+            const bool metaInRange = here.modelName == mTopOfStep.modelName &&
+                                     here.lineNumber >= mTopOfStep.lineNumber &&
+                                     here.lineNumber <= mBottomOfStep.lineNumber;
+            if (mAssembledImage && !metaInRange) {
+                // directly after CALLOUT BEGIN: the meta must precede the submodel line
+                lpub->mi.appendMeta(mTopOfStep, mCameraAngles.format(true/*local*/, false/*global*/));
+            } else {
+                lpub->mi.setMetaTopOf(mTopOfStep, mBottomOfStep, &mCameraAngles,
+                                      1/*append*/, true/*local*/, false/*askLocal*/);
+            }
         }
 
         deleteLater();
@@ -446,12 +457,41 @@ private:
     Where             mTopOfStep;
     Where             mBottomOfStep;
     CameraAnglesMeta  mCameraAngles;
+    bool              mAssembledImage;
     float             mStartLatitude  = 0.0f;
     float             mStartLongitude = 0.0f;
     bool              mFinishing      = false;
 };
 
 CsiRotateView *CsiRotateView::active = nullptr;
+
+/*
+ * True for the image added with 'Add Assembled Image To Parent Page' (CALLOUT
+ * BEGIN ASSEMBLED or ROTATED). Its step belongs to a generated model, so its
+ * settings are stored in the parent model, between CALLOUT BEGIN and END.
+ */
+bool CsiItem::isAssembledImage()
+{
+    if (!step || !step->calledOut)
+        return false;
+    Callout *callout = step->callout();
+    return callout && callout->meta.LPub.callout.begin.value() != CalloutBeginMeta::Unassembled;
+}
+
+/*
+ * Del removes an assembled image from the parent page.
+ */
+void CsiItem::keyPressEvent(QKeyEvent *event)
+{
+    const Qt::KeyboardModifiers mods = event->modifiers() & ~Qt::KeypadModifier;
+    if (event->key() == Qt::Key_Delete && mods == Qt::NoModifier && isAssembledImage()) {
+        event->accept();
+        Callout *callout = step->callout();
+        removeCallout(callout->modelName(), callout->topOfCallout(), callout->bottomOfCallout());
+        return; // the page is redrawn, do not touch this item anymore
+    }
+    event->ignore();
+}
 
 void CsiItem::startRotateView()
 {
@@ -516,7 +556,11 @@ void CsiItem::startRotateView()
     preview->SetProjection(step->csiStepMeta.isOrtho.value());
     preview->ZoomExtents();
 
-    new CsiRotateView(view, widget, preview, step->topOfStep(), step->bottomOfStep(), cameraAngles);
+    const bool assembledImage = isAssembledImage();
+    new CsiRotateView(view, widget, preview,
+                      assembledImage ? step->callout()->topOfCallout()    : step->topOfStep(),
+                      assembledImage ? step->callout()->bottomOfCallout() : step->bottomOfStep(),
+                      cameraAngles, assembledImage);
 
     widget->show();
     widget->raise();
@@ -677,6 +721,12 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
             showCsiAnnoAction          = lpub->getAct("showCsiAnnoAction.1");
             commonMenus.addAction(showCsiAnnoAction,menu);
         }
+    }
+
+    QAction *removeAssembledAction     = nullptr;
+    if (isAssembledImage()) {
+        removeAssembledAction          = commonMenus.addAction(menu,QIcon(":/resources/remove.png"),tr("Remove Assembled Image"));
+        removeAssembledAction->setStatusTip(tr("Remove this assembled image from the page"));
     }
 
     QAction *cameraAnglesAction        = lpub->getAct("cameraAnglesAction.1");
@@ -857,6 +907,8 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
     if (selectedAction == previewCsiAction) {
           previewCsi(true /*previewCsiAction*/);
+    } else if (removeAssembledAction && selectedAction == removeAssembledAction) {
+        removeCallout(callout->modelName(), callout->topOfCallout(), callout->bottomOfCallout());
     } else if (addStepPliAction && selectedAction == addStepPliAction) {
         setStepPliShow(topOfStep,bottomOfStep,&step->pli.pliMeta.show,true);
     } else if (selectedAction == addPrevStepAction) {
@@ -1071,6 +1123,12 @@ void CsiItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event)
 
 void CsiItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
 {
+    // an assembled image has no position of its own: let the callout around it be dragged
+    if (event->button() == Qt::LeftButton && isAssembledImage()) {
+        event->ignore();
+        return;
+    }
+
     mouseIsDown = true;
     QGraphicsItem::mousePressEvent(event);
     positionChanged = false;

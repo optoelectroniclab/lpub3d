@@ -30,7 +30,9 @@
 #  define DEF_MEM_LEVEL	 MAX_MEM_LEVEL
 #endif
 
-#define LC_LIBRARY_CACHE_VERSION   0x0110
+/*** LPub3D Mod - disk library fallback ***/
+#define LC_LIBRARY_CACHE_VERSION   0x0111
+/*** LPub3D Mod end ***/
 #define LC_LIBRARY_CACHE_ARCHIVE   0x0001
 #define LC_LIBRARY_CACHE_DIRECTORY 0x0002
 /*** LPub3D Mod - part types ***/
@@ -290,6 +292,9 @@ bool lcPiecesLibrary::Load(const QString& LibraryPath, bool ShowProgress)
 			UnofficialFileName.clear();
 
 		ReadArchiveDescriptions(LibraryPath, UnofficialFileName);
+/*** LPub3D Mod - disk library fallback ***/
+		AddDirectoryFallback();
+/*** LPub3D Mod end ***/
 	}
 	else
 	{
@@ -534,6 +539,140 @@ bool lcPiecesLibrary::OpenArchive(std::unique_ptr<lcFile> File, lcZipFileType Zi
 	return true;
 }
 
+/*** LPub3D Mod - disk library fallback ***/
+// The archives can be older than the LDraw folder. Register the parts, primitives and textures that
+// exist only in the folder so they are rendered instead of being replaced by a placeholder box.
+// Content found in an archive always takes precedence.
+void lcPiecesLibrary::AddDirectoryFallback()
+{
+	mSources.erase(std::remove_if(mSources.begin(), mSources.end(), [](const std::unique_ptr<lcLibrarySource>& Source)
+	{
+		return Source->Type == lcLibrarySourceType::Directory;
+	}), mSources.end());
+
+	if (Preferences::ldrawLibPath.isEmpty() || !QFileInfo(QDir(Preferences::ldrawLibPath), QLatin1String("parts")).isDir())
+		return;
+
+	const QDir LibraryDir(Preferences::ldrawLibPath);
+	std::unique_ptr<lcLibrarySource> Source(new lcLibrarySource);
+	Source->Type = lcLibrarySourceType::Directory;
+
+	std::vector<PieceInfo*> NewPieces;
+	int NumTextures = 0;
+
+	const QLatin1String BaseFolders[] = { QLatin1String("."), QLatin1String("unofficial") };
+
+	for (int FolderIdx = 0; FolderIdx < static_cast<int>(LC_ARRAY_COUNT(BaseFolders)); FolderIdx++)
+	{
+		const QDir BaseDir(QDir::cleanPath(LibraryDir.absoluteFilePath(BaseFolders[FolderIdx])));
+
+		QDirIterator PartIterator(BaseDir.absoluteFilePath(QLatin1String("parts")), QStringList() << QLatin1String("*.dat"), QDir::Files | QDir::Readable);
+
+		while (PartIterator.hasNext())
+		{
+			const QString FileName = PartIterator.next();
+			const QByteArray PartName = PartIterator.fileName().toLatin1();
+			const std::string Name = PartName.toUpper().toStdString();
+
+			if (Name.size() >= LC_PIECE_NAME_LEN || mPieces.find(Name) != mPieces.end())
+				continue;
+
+			PieceInfo* Info = new PieceInfo();
+
+			strncpy(Info->mFileName, PartName.constData(), sizeof(Info->mFileName) - 1);
+			Info->mFileName[sizeof(Info->mFileName) - 1] = 0;
+			Info->m_iPartType = LC_LIBRARY_PART_TYPE;
+			Info->mFolderType = FolderIdx;
+			Info->mDiskFileName = FileName;
+
+			mPieces[Name] = Info;
+			NewPieces.push_back(Info);
+		}
+
+		const QLatin1String PrimitiveFolders[] = { QLatin1String("p"), QLatin1String("parts/s") };
+
+		for (const QLatin1String& PrimitiveFolder : PrimitiveFolders)
+		{
+			const bool SubFile = PrimitiveFolder != QLatin1String("p");
+			// Names are relative to p/ for primitives and to parts/ for subfiles
+			const QDir NameDir(BaseDir.absoluteFilePath(SubFile ? QLatin1String("parts") : QLatin1String("p")));
+			QDirIterator PrimitiveIterator(BaseDir.absoluteFilePath(PrimitiveFolder), QStringList() << QLatin1String("*.dat"), QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
+
+			while (PrimitiveIterator.hasNext())
+			{
+				QString FileName = PrimitiveIterator.next();
+				const QByteArray PrimitiveName = NameDir.relativeFilePath(FileName).toLatin1();
+				const std::string Name = PrimitiveName.toUpper().toStdString();
+
+				if (Name.size() >= LC_PIECE_NAME_LEN || IsPrimitive(Name.c_str()) || Source->Primitives.find(Name) != Source->Primitives.end())
+					continue;
+
+				Source->Primitives[Name] = new lcLibraryPrimitive(std::move(FileName), PrimitiveName.constData(), lcZipFileType::Count, 0, !SubFile && IsStudPrimitive(Name.c_str()), IsStudStylePrimitive(Name.c_str()), SubFile);
+			}
+		}
+
+		QDirIterator TextureIterator(BaseDir.absoluteFilePath(QLatin1String("parts/textures")), QStringList() << QLatin1String("*.png"), QDir::Files | QDir::Readable);
+
+		while (TextureIterator.hasNext())
+		{
+			const QString FileName = TextureIterator.next();
+			const QByteArray Name = TextureIterator.fileName().chopped(4).toLatin1().toUpper();
+
+			if (Name.isEmpty() || Name.size() >= LC_TEXTURE_NAME_LEN || FindTexture(Name.constData(), nullptr, false))
+				continue;
+
+			lcTexture* Texture = new lcTexture();
+
+			strncpy(Texture->mName, Name.constData(), sizeof(Texture->mName) - 1);
+			Texture->mName[sizeof(Texture->mName) - 1] = 0;
+			Texture->mFileName = FileName;
+
+			mTextures.push_back(Texture);
+			NumTextures++;
+		}
+	}
+
+	// The part description is the first line of the file
+	QtConcurrent::blockingMap(NewPieces, [](PieceInfo* Info)
+	{
+		QFile PartFile(Info->mDiskFileName);
+
+		if (!PartFile.open(QIODevice::ReadOnly))
+			return;
+
+		const QByteArray Description = PartFile.readLine(1024).mid(2).trimmed();
+
+		strncpy(Info->m_strDescription, Description.constData(), sizeof(Info->m_strDescription) - 1);
+		Info->m_strDescription[sizeof(Info->m_strDescription) - 1] = 0;
+	});
+
+	emit lpub->messageSig(LOG_INFO, QString("Added %1 parts, %2 primitives and %3 textures found only in %4")
+						  .arg(NewPieces.size()).arg(Source->Primitives.size()).arg(NumTextures).arg(QDir::toNativeSeparators(Preferences::ldrawLibPath)));
+
+	mSources.emplace_back(std::move(Source));
+}
+
+bool lcPiecesLibrary::ReadPrimitiveFile(const lcLibraryPrimitive* Primitive, lcMemFile& File) const
+{
+	if (Primitive->mZipFileType != lcZipFileType::Count)
+		return mZipFiles[static_cast<int>(Primitive->mZipFileType)]->ExtractFile(Primitive->mZipFileIndex, File);
+
+	QFile DiskFile(Primitive->mFileName);
+
+	if (!DiskFile.open(QIODevice::ReadOnly))
+		return false;
+
+	const QByteArray Data = DiskFile.readAll();
+
+	File.SetLength(Data.size());
+	File.Seek(0, SEEK_SET);
+	File.WriteBuffer(Data.constData(), Data.size());
+	File.Seek(0, SEEK_SET);
+
+	return true;
+}
+/*** LPub3D Mod end ***/
+
 void lcPiecesLibrary::ReadArchiveDescriptions(const QString& OfficialFileName, const QString& UnofficialFileName)
 {
 	QFileInfo OfficialInfo(OfficialFileName);
@@ -563,7 +702,7 @@ void lcPiecesLibrary::ReadArchiveDescriptions(const QString& OfficialFileName, c
 		{
 			PieceInfo* Info = PieceIt.second;
 /*** LPub3D Mod - reload library ***/
-			if (Info->IsTemporary())
+			if (Info->IsTemporary() || Info->IsDiskPart())
 				continue;
 /*** LPub3D Mod end ***/
 			mZipFiles[static_cast<int>(Info->mZipFileType)]->ExtractFile(Info->mZipFileIndex, PieceFile, 256);
@@ -1148,13 +1287,24 @@ bool lcPiecesLibrary::LoadCacheIndex(const QString& FileName)
 
 	quint32 NumFiles;
 
-	if (IndexFile.ReadBuffer((char*)&NumFiles, sizeof(NumFiles)) == 0 || NumFiles != mPieces.size())
+/*** LPub3D Mod - disk library fallback ***/
+	// Parts found only in the LDraw folder are not part of the archive index
+	const auto IsDiskPart = [](const std::pair<const std::string, PieceInfo*>& PieceIt) { return PieceIt.second->IsDiskPart(); };
+	const size_t NumArchivePieces = mPieces.size() - std::count_if(mPieces.begin(), mPieces.end(), IsDiskPart);
+
+	if (IndexFile.ReadBuffer((char*)&NumFiles, sizeof(NumFiles)) == 0 || NumFiles != NumArchivePieces)
+/*** LPub3D Mod end ***/
 		return false;
 
 	for (const auto& PieceIt : mPieces)
 	{
 		PieceInfo* Info = PieceIt.second;
 		quint8 Length;
+
+/*** LPub3D Mod - disk library fallback ***/
+		if (Info->IsDiskPart())
+			continue;
+/*** LPub3D Mod end ***/
 
 		static_assert(sizeof(Info->m_strDescription) == 256);
 
@@ -1174,7 +1324,10 @@ bool lcPiecesLibrary::SaveArchiveCacheIndex(const QString& FileName)
 {
 	lcMemFile IndexFile;
 
-	const quint32 NumFiles = (quint32)mPieces.size();
+/*** LPub3D Mod - disk library fallback ***/
+	const auto IsDiskPart = [](const std::pair<const std::string, PieceInfo*>& PieceIt) { return PieceIt.second->IsDiskPart(); };
+	const quint32 NumFiles = (quint32)(mPieces.size() - std::count_if(mPieces.begin(), mPieces.end(), IsDiskPart));
+/*** LPub3D Mod end ***/
 
 	if (IndexFile.WriteBuffer((char*)&NumFiles, sizeof(NumFiles)) == 0)
 		return false;
@@ -1182,6 +1335,10 @@ bool lcPiecesLibrary::SaveArchiveCacheIndex(const QString& FileName)
 	for (const auto& PieceIt : mPieces)
 	{
 		const PieceInfo* Info = PieceIt.second;
+/*** LPub3D Mod - disk library fallback ***/
+		if (Info->IsDiskPart())
+			continue;
+/*** LPub3D Mod end ***/
 		const quint8 Length = (quint8)strlen(Info->m_strDescription);
 
 		if (IndexFile.WriteBuffer((char*)&Length, sizeof(Length)) == 0)
@@ -1347,6 +1504,15 @@ bool lcPiecesLibrary::LoadPieceData(PieceInfo* Info)
 
 		SaveCache = Loaded;
 	}
+/*** LPub3D Mod - disk library fallback ***/
+	else if (Info->IsDiskPart())
+	{
+		lcDiskFile PieceFile(Info->mDiskFileName);
+
+		if (PieceFile.Open(QIODevice::ReadOnly))
+			Loaded = MeshLoader.LoadMesh(PieceFile, LC_MESHDATA_SHARED);
+	}
+/*** LPub3D Mod end ***/
 	else
 	{
 		char FileName[LC_MAXPATH];
@@ -1400,7 +1566,9 @@ void lcPiecesLibrary::GetPrimitiveFile(lcLibraryPrimitive* Primitive, std::funct
 	{
 		lcMemFile IncludeFile;
 
-		if (mZipFiles[static_cast<int>(Primitive->mZipFileType)]->ExtractFile(Primitive->mZipFileIndex, IncludeFile))
+/*** LPub3D Mod - disk library fallback ***/
+		if (ReadPrimitiveFile(Primitive, IncludeFile))
+/*** LPub3D Mod end ***/
 			Callback(IncludeFile);
 	}
 	else
@@ -1427,6 +1595,15 @@ void lcPiecesLibrary::GetPieceFile(const char* PieceName, std::function<void(lcF
 			if (mZipFiles[static_cast<int>(Info->mZipFileType)]->ExtractFile(Info->mZipFileIndex, IncludeFile))
 				Callback(IncludeFile);
 		}
+/*** LPub3D Mod - disk library fallback ***/
+		else if (Info->IsDiskPart())
+		{
+			lcDiskFile IncludeFile(Info->mDiskFileName);
+
+			if (IncludeFile.Open(QIODevice::ReadOnly))
+				Callback(IncludeFile);
+		}
+/*** LPub3D Mod end ***/
 		else
 		{
 			lcDiskFile IncludeFile;
@@ -1637,6 +1814,11 @@ bool lcPiecesLibrary::LoadTexture(lcTexture* Texture)
 	QMutexLocker Lock(&mTextureMutex);
 	char FileName[2*LC_MAXPATH];
 
+/*** LPub3D Mod - disk library fallback ***/
+	if (Texture->mZipFileType == lcZipFileType::Count && !Texture->mFileName.isEmpty())
+		return Texture->Load(Texture->mFileName);
+/*** LPub3D Mod end ***/
+
 	if (mZipFiles[static_cast<int>(lcZipFileType::Official)])
 	{
 		lcMemFile TextureFile;
@@ -1791,7 +1973,9 @@ bool lcPiecesLibrary::LoadPrimitive(lcLibraryPrimitive* Primitive)
 			}
 		}
 
-		if (!mZipFiles[static_cast<int>(Primitive->mZipFileType)]->ExtractFile(Primitive->mZipFileIndex, PrimFile))
+/*** LPub3D Mod - disk library fallback ***/
+		if (!ReadPrimitiveFile(Primitive, PrimFile))
+/*** LPub3D Mod end ***/
 			return false;
 
 		if (!LowPrimitive)
@@ -1804,7 +1988,9 @@ bool lcPiecesLibrary::LoadPrimitive(lcLibraryPrimitive* Primitive)
 			if (!MeshLoader.LoadMesh(PrimFile, LC_MESHDATA_HIGH))
 				return false;
 
-			if (!mZipFiles[static_cast<int>(LowPrimitive->mZipFileType)]->ExtractFile(LowPrimitive->mZipFileIndex, PrimFile))
+/*** LPub3D Mod - disk library fallback ***/
+			if (!ReadPrimitiveFile(LowPrimitive, PrimFile))
+/*** LPub3D Mod end ***/
 				return false;
 
 			if (!MeshLoader.LoadMesh(PrimFile, LC_MESHDATA_LOW))
@@ -2058,7 +2244,12 @@ bool lcPiecesLibrary::ReloadUnofficialLib()
 	QString OfficialFileName = mLibraryDir.absoluteFilePath(Preferences::validLDrawPartsArchive);
 	QString UnofficialFileName = mLibraryDir.absoluteFilePath(Preferences::validLDrawCustomArchive);
 	if (OpenArchive(UnofficialFileName, lcZipFileType::Unofficial))
+	{
 		ReadArchiveDescriptions(OfficialFileName, UnofficialFileName);
+/*** LPub3D Mod - disk library fallback ***/
+		AddDirectoryFallback();
+/*** LPub3D Mod end ***/
+	}
 	else
 		return false;
 

@@ -100,7 +100,7 @@ void lcPiece::SetPieceInfo(PieceInfo* Info, const QString& ID, bool Wait)
 	{
 		mID = mPieceInfo->mFileName;
 		mIsSubmodel = mPieceInfo->IsModel();
-		SetPieceType(mPieceInfo->mZipFileType == lcZipFileType::Official ? lcPieceType::OfficialPart : lcPieceType::UnofficialPart);
+		SetPieceType(mPieceInfo->mZipFileType == lcZipFileType::Official || mPieceInfo->IsOfficialDiskPart() ? lcPieceType::OfficialPart : lcPieceType::UnofficialPart);
 	}
 /*** LPub3D Mod end ***/
 	else

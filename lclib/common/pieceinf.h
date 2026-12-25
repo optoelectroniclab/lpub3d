@@ -134,6 +134,11 @@ public:
 		mZipFileIndex = ZipFileIndex;
 	}
 
+/*** LPub3D Mod - disk library fallback ***/
+	bool IsDiskPart() const;
+	bool IsOfficialDiskPart() const;
+/*** LPub3D Mod end ***/
+
 	bool IsPatterned() const
 	{
 		if (mType != lcPieceInfoType::Part)
@@ -215,6 +220,9 @@ public:
 	lcPieceInfoState mState;
 	int mFolderType;
 	int mFolderIndex;
+/*** LPub3D Mod - disk library fallback ***/
+	QString mDiskFileName; // set when the part was found in the LDraw folder but not in the archives
+/*** LPub3D Mod end ***/
 
 protected:
 	void ReleaseMesh();

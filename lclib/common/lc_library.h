@@ -97,7 +97,10 @@ enum class lcLibrarySourceType
 	Official,
 	Unofficial,
 /*** LPub3D Mod end ***/
-	StudStyle
+	StudStyle,
+/*** LPub3D Mod - disk library fallback ***/
+	Directory
+/*** LPub3D Mod end ***/
 };
 
 struct lcLibrarySource
@@ -233,6 +236,10 @@ protected:
 	bool OpenArchive(const QString& FileName, lcZipFileType ZipFileType);
 	bool OpenArchive(std::unique_ptr<lcFile> File, lcZipFileType ZipFileType);
 	bool OpenDirectory(const QDir& LibraryDir, bool ShowProgress);
+/*** LPub3D Mod - disk library fallback ***/
+	void AddDirectoryFallback();
+	bool ReadPrimitiveFile(const lcLibraryPrimitive* Primitive, lcMemFile& File) const;
+/*** LPub3D Mod end ***/
 	void ReadArchiveDescriptions(const QString& OfficialFileName, const QString& UnofficialFileName);
 	void ReadDirectoryDescriptions(const QFileInfoList (&FileLists)[static_cast<int>(lcLibraryFolderType::Count)], bool ShowProgress);
 

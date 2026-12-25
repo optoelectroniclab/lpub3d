@@ -38,6 +38,18 @@ PieceInfo::~PieceInfo()
 		Unload();
 }
 
+/*** LPub3D Mod - disk library fallback ***/
+bool PieceInfo::IsDiskPart() const
+{
+	return mZipFileType == lcZipFileType::Count && !mDiskFileName.isEmpty();
+}
+
+bool PieceInfo::IsOfficialDiskPart() const
+{
+	return IsDiskPart() && mFolderType == static_cast<int>(lcLibraryFolderType::Official);
+}
+/*** LPub3D Mod end ***/
+
 void PieceInfo::SetMesh(lcMesh* Mesh)
 {
 	mBoundingBox = Mesh->mBoundingBox;

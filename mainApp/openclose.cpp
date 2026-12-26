@@ -23,6 +23,7 @@
 #include <QSettings>
 
 #include "lpub.h"
+#include "pagecount.h"
 #include "lpub_preferences.h"
 #include "editwindow.h"
 #include "paths.h"
@@ -924,6 +925,7 @@ bool Gui::saveFile(const QString &fileName)
 // use closeModelFile() to definitively close the current file in LPub3D
 void Gui::closeFileOperations()
 {
+  PageCount::wait();
   Gui::pa = Gui::sa = 0;
   Gui::buildModJumpForward = false;
   Gui::pageDirection = PAGE_NEXT;
@@ -941,6 +943,7 @@ void Gui::closeFileOperations()
     gui->setPageLineEdit->setEnabled(false);
     gui->openWithMenu->setEnabled(false);
   }
+  Gui::pagesReady = false;
   Gui::topOfPages.clear();
   Gui::pageSizes.clear();
   gui->undoStack->clear();

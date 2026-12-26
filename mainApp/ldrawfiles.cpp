@@ -329,6 +329,8 @@ void LDrawFile::empty()
   _missingItems.clear();
   _loadedItems.clear();
   _processedSubfiles.clear();
+  _submodelPlacements = SubmodelPlacements();
+  pageStructure = PageStructure();
   _name.clear();
   _author.clear();
   _file.clear();
@@ -774,6 +776,36 @@ QStringList LDrawFile::contents(const QString &mcFileName)
   } else {
     return _emptyList;
   }
+}
+
+QStringList LDrawModelSource::lines(const QString &modelName) const
+{
+  return _ldrawFile->contents(modelName);
+}
+
+bool LDrawModelSource::isSubmodel(const QString &modelName) const
+{
+  return _ldrawFile->isSubmodel(modelName);
+}
+
+void LDrawFile::updateSubmodelPlacements()
+{
+  // the search is only needed if there is a command
+  bool found = false;
+  for (auto i = _subFiles.constBegin(); i != _subFiles.constEnd() && ! found; ++i) {
+    if (i.value()._unofficialPart == UNOFFICIAL_SUBMODEL && ! i.value()._generated) {
+      for (const QString &line : i.value()._contents) {
+        if (line.contains(QLatin1String("SUBMODEL_PAGES"))) {
+          found = true;
+          break;
+        }
+      }
+    }
+  }
+
+  _submodelPlacements = SubmodelPlacements();
+  if (found)
+    _submodelPlacements.update(LDrawModelSource(this), topLevelFile());
 }
 
 void LDrawFile::setContents(const QString &mcFileName, const QStringList &contents)

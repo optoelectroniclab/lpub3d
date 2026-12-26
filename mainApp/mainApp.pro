@@ -158,6 +158,13 @@ static {                                # everything below takes effect with CON
 
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+# Drive the application from tests, see guitestserver.h
+CONFIG(guitest) {
+    DEFINES += GUITEST
+    HEADERS += guitestserver.h
+    SOURCES += guitestserver.cpp
+}
+
 # Always use local QuaZip for added minizip unzOpen calls
 CONFIG(debug, debug|release) {
     DEFINES += QT_DEBUG_MODE
@@ -548,6 +555,11 @@ HEADERS += \
     separatorcombobox.h \
     sizeandorientationdialog.h \
     step.h \
+    submodelpages.h \
+    submodelusage.h \
+    imageoutline.h \
+    pageoverview.h \
+    pagecount.h \
     stickerparts.h \
     submodelcolordialog.h \
     submodelitem.h \
@@ -678,6 +690,11 @@ SOURCES += \
     separatorcombobox.cpp \
     sizeandorientationdialog.cpp \
     step.cpp \
+    submodelpages.cpp \
+    submodelusage.cpp \
+    imageoutline.cpp \
+    pageoverview.cpp \
+    pagecount.cpp \
     stickerparts.cpp \
     submodelcolordialog.cpp \
     submodelglobals.cpp \

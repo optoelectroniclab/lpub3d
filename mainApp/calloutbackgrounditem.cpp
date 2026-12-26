@@ -35,6 +35,7 @@
 #include "pointer.h"
 #include "calloutpointeritem.h"
 #include "commonmenus.h"
+#include "submodelusage.h"
 
 CalloutBackgroundItem::CalloutBackgroundItem(
   Callout       *_callout,
@@ -160,9 +161,12 @@ void CalloutBackgroundItem::contextMenuEvent(
   QAction *addPointerAction    = lpub->getAct("addPointerAction.1");
   commonMenus.addAction(addPointerAction,menu);
 
+  SubmodelUsages::addToMenu(menu,callout->topOfCallout().modelName,
+                            callout->topOfCallout().lineNumber,callout->bottomOfCallout().lineNumber);
+
   QAction *selectedAction      = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr) {
+  if (selectedAction == nullptr || SubmodelUsages::trigger(selectedAction)) {
       return;
   } else if (selectedAction == addPointerAction) {
     int pid = callout->pointerList.size()+1;

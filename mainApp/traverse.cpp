@@ -32,6 +32,9 @@
  ***************************************************************************/
 
 #include "lpub.h"
+#include "pageoverview.h"
+#include "pagecount.h"
+#include "submodelusage.h"
 #include <QtWidgets>
 #include <QGraphicsItem>
 #include <QString>
@@ -455,6 +458,9 @@ int Gui::drawPage(
     bool     rotateIcon      = false;
     bool     assemAnnotation = false;
     bool     displayInstanceCount = false;
+    const bool inAssembledCallout = opts.assembledCallout; // opts changes when this step has a callout
+    bool     outlineSubmodel = false;       // between CALLOUT BEGIN HIGHLIGHT and END
+    QStringList outlineParts;               // lines of the submodels to outline in the assembly image
     int      countInstances  = steps->meta.LPub.countInstance.value();
 
     // Build mod update flags
@@ -814,6 +820,8 @@ int Gui::drawPage(
                 if (! buildModTypeIgnore) {
                     CsiItem::partLine(line,pla,opts.current.lineNumber,OkRc);
                     partsAdded = true;
+                    if (outlineSubmodel)
+                        outlineParts << line;
                 }
 
                 /* since we have a part usage, we have a valid STEP */
@@ -851,7 +859,13 @@ int Gui::drawPage(
                     && ! synthBegin) {
                 QString colorType = color+type;
 
-                if (! gui->isSubmodel(type) || curMeta.LPub.pli.includeSubs.value()) {
+                /* A submodel is a part of the step that uses it, except if the step has the building steps
+                   of the submodel. The image of an assembled callout has no parts list of its own. */
+
+                const bool submodelIsPart = curMeta.LPub.pli.includeSubs.value() && ! inAssembledCallout &&
+                        ! (callout && callout->meta.LPub.callout.begin.value() == CalloutBeginMeta::Unassembled);
+
+                if (! gui->isSubmodel(type) || submodelIsPart) {
 
                     /*  check if alternative part exist and replace */
 
@@ -1898,12 +1912,14 @@ int Gui::drawPage(
                 break;
 
             case CalloutBeginRc:
-                if (callout) {
+                if (callout || outlineSubmodel) {
                     emit gui->parseErrorSig(tr("Nested CALLOUT not allowed within the same file"),opts.current, Preferences::ParseErrors, false, true);
                     return static_cast<int>(HitInvalidLDrawLine);
                 } else if (! buildModIgnoreOverride(buildMod.ignore, buildModTypeIgnore)) {
                     emit gui->parseErrorSig(tr("Failed to process previous BUILD_MOD action for CALLOUT."),opts.current, Preferences::ParseErrors, false, true);
                     return static_cast<int>(HitInvalidLDrawLine);
+                } else if (curMeta.LPub.callout.begin.value() == CalloutBeginMeta::Highlight) {
+                    outlineSubmodel = true;
                 } else {
                     callout = new Callout(curMeta,view);
                     callout->setTopOfCallout(opts.current);
@@ -1956,6 +1972,10 @@ int Gui::drawPage(
                 break;
 
             case CalloutEndRc:
+                if (outlineSubmodel) {
+                    outlineSubmodel = false;
+                    break;
+                }
                 if ( ! callout) {
                     emit gui->parseErrorSig(tr("CALLOUT END without a CALLOUT BEGIN"),opts.current, Preferences::ParseErrors, false, true);
                     return static_cast<int>(HitInvalidLDrawLine);
@@ -2050,7 +2070,7 @@ int Gui::drawPage(
                         // manually override the count instance value using 0 !LPUB SUBMODEL_INSTANCE_COUNT_OVERRIDE
                         if (steps->groupStepMeta.LPub.page.countInstanceOverride.value())
                             instances = steps->groupStepMeta.LPub.page.countInstanceOverride.value();
-                        else
+                        else if (! lpub->ldrawFile.submodelPlacements().contains(opts.current.modelName, opts.isMirrored))
                             instances = lpub->mi.countInstances(&steps->meta, opts.current.modelName, opts.renderModelColour, countInstances);
                     }
 /*
@@ -2569,6 +2589,9 @@ int Gui::drawPage(
                         return returnValue;
                     }
 
+                    step->createOutlineMask(opts.isMirrored ? addLine : "1 color 0 0 0 1 0 0 0 1 0 0 0 1 foo.ldr", opts.csiParts, outlineParts, steps->meta);
+                    outlineParts.clear();
+
                     if (Render::useLDViewSCall() && ! step->ldrName.isNull()) {
                         opts.ldrStepFiles << step->ldrName;
                         opts.csiKeys << step->csiKey; // No parts to process
@@ -2658,6 +2681,9 @@ int Gui::drawPage(
                                 return returnValue;
                             }
 
+                            step->createOutlineMask(opts.isMirrored ? addLine : QLatin1String("1 color 0 0 0 1 0 0 0 1 0 0 0 1 foo.ldr"), opts.csiParts, outlineParts, steps->meta);
+                            outlineParts.clear();
+
                             step->lightList = lightList;
 
                             PlacementType relativeType = SingleStepType;
@@ -2696,7 +2722,7 @@ int Gui::drawPage(
                                     // manually override the count instance value using 0 !LPUB SUBMODEL_INSTANCE_COUNT_OVERRIDE
                                     if (steps->groupStepMeta.LPub.page.countInstanceOverride.value())
                                         instances = steps->groupStepMeta.LPub.page.countInstanceOverride.value();
-                                    else
+                                    else if (! lpub->ldrawFile.submodelPlacements().contains(opts.current.modelName, opts.isMirrored))
                                         instances = lpub->mi.countInstances(&steps->meta, opts.current.modelName, opts.renderModelColour, countInstances);
                                 }
 
@@ -2829,7 +2855,7 @@ int Gui::drawPage(
                                 // manually override the count instance value using 0 !LPUB SUBMODEL_INSTANCE_COUNT_OVERRIDE
                                 if (steps->meta.LPub.page.countInstanceOverride.value())
                                     instances = steps->meta.LPub.page.countInstanceOverride.value();
-                                else
+                                else if (! lpub->ldrawFile.submodelPlacements().contains(opts.current.modelName, opts.isMirrored))
                                     instances = lpub->mi.countInstances(&steps->meta, opts.current.modelName, opts.renderModelColour, countInstances);
                             }
 
@@ -3417,6 +3443,14 @@ int Gui::findPage(
             line = line.mid(8).trimmed();
         }
 
+        // SUBMODEL_PAGES command: the pages of the submodel are here instead of where it is used
+        const SubmodelPlacement *placement = nullptr;
+        if (! opts.flags.partIgnore && ! opts.flags.callout && ! opts.displayModel) {
+            placement = lpub->ldrawFile.submodelPlacements().at(opts.current.modelName, opts.current.lineNumber);
+            if (placement)
+                line = placement->usageLine;
+        }
+
         // Set display vars
         isPreDisplayPage  = opts.pageNum < Gui::displayPageNum;
         isDisplayPage     = opts.pageNum == Gui::displayPageNum;
@@ -3475,18 +3509,21 @@ int Gui::findPage(
                         if (validSubmodel) {
 
                             // check if submodel was rendered
-                            bool rendered = lpub->ldrawFile.rendered(type,
-                                                                     opts.renderModelColour,
-                                                                     opts.current.modelName,
-                                                                     lpub->ldrawFile.mirrored(tokens),
-                                                                     opts.stepNumber,
-                                                                     opts.flags.countInstances);
+                            const bool mirrored = lpub->ldrawFile.mirrored(tokens);
+                            bool rendered = ! placement &&
+                                            (lpub->ldrawFile.submodelPlacements().contains(type, mirrored) ||
+                                             lpub->ldrawFile.rendered(type,
+                                                                      opts.renderModelColour,
+                                                                      opts.current.modelName,
+                                                                      mirrored,
+                                                                      opts.stepNumber,
+                                                                      opts.flags.countInstances));
 
                             // check if submodel is in current step build modification
-                            buildModRendered = Preferences::buildModEnabled && (buildMod.ignore || gui->getBuildModRendered(buildMod.key, colorType));
+                            buildModRendered = ! placement && Preferences::buildModEnabled && (buildMod.ignore || gui->getBuildModRendered(buildMod.key, colorType));
 
                             // if the submodel was not rendered, and is not in the buffer exchange call setRendered for the submodel.
-                            if (! rendered && ! buildModRendered && (! opts.flags.bfxStore2 || ! bfxParts.contains(colorType))) {
+                            if (! rendered && ! buildModRendered && (placement || ! opts.flags.bfxStore2 || ! bfxParts.contains(colorType))) {
 
                                 if (! buildMod.ignore || ! buildModRendered) {
 
@@ -3494,7 +3531,21 @@ int Gui::findPage(
 
                                     // add submodel to the model stack - it can't be a callout
                                     SubmodelStack tos(opts.current.modelName,opts.current.lineNumber,opts.stepNumber);
+                                    if (placement)
+                                        tos.setUsage(placement->usageModelName,placement->usageLineNumber);
                                     meta.submodelStack << tos;
+
+                                    // record the submodel for the page overview
+                                    PageStructure::Model pageModel;
+                                    pageModel.modelName       = type;
+                                    pageModel.colour          = opts.renderModelColour;
+                                    pageModel.mirrored        = opts.isMirrored;
+                                    pageModel.placed          = placement;
+                                    pageModel.commandLine     = opts.current.lineNumber;
+                                    pageModel.usageModelName  = tos.usageModelName;
+                                    pageModel.usageLineNumber = tos.usageLineNumber;
+                                    lpub->ldrawFile.pageStructure.beginModel(pageModel);
+
                                     Where current2(type,gui->getSubmodelIndex(type),0);
 
                                     // add buildMod settings for this step, needed for submodels in a buildMod.
@@ -3554,7 +3605,7 @@ int Gui::findPage(
                                                 opts.contStepNumber,
                                                 opts.groupStepNumber,
                                                 opts.renderModelColour,
-                                                opts.current.modelName /*renderParentModel*/);
+                                                tos.usageModelName /*renderParentModel*/);
 
                                     const TraverseRc frc = static_cast<TraverseRc>(findPage(meta, line, modelOpts));
                                     if (frc == HitBuildModAction || frc == HitCsiAnnotation || frc == HitAbortProcess) {
@@ -3595,8 +3646,10 @@ int Gui::findPage(
                                                 opts.flags.partsAdded = -1;
                                             opts.flags.buildModLevel = modelOpts.flags.buildModLevel;
                                         }
-                                    } else
+                                    } else {
                                         meta.submodelStack.pop_back();
+                                        lpub->ldrawFile.pageStructure.endModel();
+                                    }
 
                                     // capture the final buildMod flags for this page
                                     if (isDisplayPage) {
@@ -3641,6 +3694,7 @@ int Gui::findPage(
 
                         // add submodel to buildMod rendered list
                         if (Preferences::buildModEnabled &&
+                                ! placement                  &&
                                 buildMod.state == BM_BEGIN   &&
                                 ! partiallyRendered          &&
                                 ! buildModRendered) {
@@ -3656,6 +3710,11 @@ int Gui::findPage(
                 } // Type 1 Line
 
             } // ! PartIgnore
+
+            // the command adds pages but no part
+            if (placement)
+                break;
+            // fall through
         case '2':
         case '3':
         case '4':
@@ -3831,6 +3890,7 @@ int Gui::findPage(
                                     .arg(opts.pageNum, 3, 10, QChar('0')).arg(topOfStep.lineNumber, 3, 10, QChar('0')).arg(topOfStep.modelName));
 #endif
 //*/
+                    lpub->ldrawFile.pageStructure.addPage(opts.pageNum, opts.current.lineNumber);
                     ++opts.pageNum;
                     Gui::topOfPages.append(topOfStep/*opts.current*/);  // TopOfSteps(Page) (Next StepGroup), BottomOfSteps(Page) (Current StepGroup)
                     Gui::saveStepPageNum = ++Gui::stepPageNum;
@@ -4097,6 +4157,7 @@ int Gui::findPage(
                                                 .arg(opts.pageNum, 3, 10, QChar('0')).arg(opts.current.lineNumber, 3, 10, QChar('0')).arg(opts.current.modelName));
 #endif
 //*/
+                                lpub->ldrawFile.pageStructure.addPage(opts.pageNum, opts.current.lineNumber);
                                 ++opts.pageNum;
                                 Gui::topOfPages.append(opts.current); // TopOfStep (Next Step), BottomOfStep (Current Step)
                             } // ! opts.flags.noStep && ! StepGroup (StepRc,RotStepRc)
@@ -4151,7 +4212,8 @@ int Gui::findPage(
                 break;
 
             case CalloutBeginRc:
-                opts.flags.callout = true;
+                // a highlighted submodel is no callout
+                opts.flags.callout = meta.LPub.callout.begin.value() != CalloutBeginMeta::Highlight;
                 break;
 
             case CalloutEndRc:
@@ -4514,6 +4576,7 @@ int Gui::findPage(
                             .arg(opts.pageNum, 3, 10, QChar('0')).arg(opts.current.lineNumber, 3, 10, QChar('0')).arg(opts.current.modelName));
 #endif
 //*/
+            lpub->ldrawFile.pageStructure.addPage(opts.pageNum, opts.flags.numLines - 1);
             ++opts.pageNum;
             ++Gui::stepPageNum;
             Gui::topOfPages.append(opts.current); // TopOfStep (Next Step), BottomOfStep (Current/Last Step)
@@ -4996,6 +5059,8 @@ void Gui::attitudeAdjustment()
 
 void Gui::countPages()
 {
+  PageCount::wait();
+
   if (Gui::maxPages < 1 + Gui::pa || Gui::buildModJumpForward) {
       Gui::setPageProcessRunning(PROC_COUNT_PAGE);
       Meta meta;
@@ -5044,6 +5109,10 @@ void Gui::countPages()
 
       LDrawFile::_currentLevels.clear();
 
+      Gui::pagesReady = false;
+      lpub->ldrawFile.updateSubmodelPlacements();
+      lpub->ldrawFile.pageStructure.reset(lpub->ldrawFile.topLevelFile());
+
 #if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
       QFuture<int> future = QtConcurrent::run(CountPageWorker::countPage, &meta, &lpub->ldrawFile, std::ref(opts), empty);
 #else
@@ -5057,6 +5126,9 @@ void Gui::countPages()
 
 void Gui::drawPage(DrawPageFlags &dpFlags)
 {
+    PageCount::wait();
+    const PageCount::DrawGuard drawGuard;
+
     Gui::setPageProcessRunning(PROC_DISPLAY_PAGE);
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -5072,6 +5144,9 @@ void Gui::drawPage(DrawPageFlags &dpFlags)
 
     // set submodels unrendered
     lpub->ldrawFile.unrendered();
+
+    // submodels with pages at another position
+    lpub->ldrawFile.updateSubmodelPlacements();
 
     // if not buildMod action
     if (!dpFlags.buildModActionChange && !dpFlags.csiAnnotation) {
@@ -5242,6 +5317,9 @@ void Gui::drawPage(DrawPageFlags &dpFlags)
                 LDRAW_MAIN_MATERIAL_COLOUR,/*renderModelColour*/
                 "model~origin"); /*renderParentModel*/
 
+    Gui::pagesReady = false;
+    lpub->ldrawFile.pageStructure.reset(lpub->ldrawFile.topLevelFile());
+
     const TraverseRc frc = static_cast<TraverseRc>(findPage(lpub->meta,addLine,opts));
     if (frc == HitAbortProcess) {
         if (Gui::m_exportMode == GENERATE_BOM) {
@@ -5275,11 +5353,6 @@ void Gui::drawPage(DrawPageFlags &dpFlags)
 
         auto countPage = [&] (int modelStackCount)
         {
-#if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
-            QFuture<int> future = QtConcurrent::run(CountPageWorker::countPage, &lpub->meta, &lpub->ldrawFile, std::ref(opts), addLine);
-#else
-            QFuture<int> future = QtConcurrent::run(CountPageWorker::countPage,&lpub->meta,&lpub->ldrawFile,opts,addLine);
-#endif
             if (Gui::exporting() || Gui::ContinuousPage() || Gui::countWaitForFinished() || Gui::suspendFileDisplay || modelStackCount) {
 /*
 #ifdef QT_DEBUG_MODE
@@ -5297,6 +5370,10 @@ void Gui::drawPage(DrawPageFlags &dpFlags)
           }
 #endif
 //*/
+                // the options must keep the state for the parent models
+                QFuture<int> future = QtConcurrent::run([&]() {
+                    return CountPageWorker::countPage(&lpub->meta, &lpub->ldrawFile, opts, addLine);
+                });
                 if (static_cast<TraverseRc>(future.result()) == HitAbortProcess)
                     return static_cast<int>(HitAbortProcess);
                 if (!modelStackCount)
@@ -5308,7 +5385,7 @@ void Gui::drawPage(DrawPageFlags &dpFlags)
         qDebug() << qPrintable(QString("DEBUG: %1").arg(message));
 #endif
 //*/
-                gui->futureWatcher.setFuture(future);
+                PageCount::start(opts, addLine);
             }
             return static_cast<int>(HitNothing);
         };
@@ -5355,6 +5432,8 @@ void Gui::drawPage(DrawPageFlags &dpFlags)
 
         // if we start counting from a child submodel, load where findPage stopped in the parent model
         for (int i = 0; i < modelStackCount && !Gui::abortProcess(); i++) {
+            lpub->ldrawFile.pageStructure.endModel();
+
             // set the step number where the submodel will be rendered
             opts.current = Where(opts.modelStack.last().modelName,
                                  gui->getSubmodelIndex(opts.modelStack.last().modelName),
@@ -5398,7 +5477,24 @@ void Gui::drawPage(DrawPageFlags &dpFlags)
             }
 
             // set flags and increment the parent model lineNumber by 1 if the line is the child submodel
-            if (opts.current.lineNumber < lpub->ldrawFile.size(opts.current.modelName)) {
+            if (lpub->ldrawFile.submodelPlacements().at(opts.current.modelName,opts.current.lineNumber)) {
+                // The pages of the child submodel were added by a SUBMODEL_PAGES command, this is no part.
+                // Restore the state of the parent step.
+                opts.flags.stepGroup  = parentStepGrpup;
+                opts.flags.callout    = false;
+                opts.flags.partsAdded = 0;
+                if (! opts.flags.stepGroup) {
+                    Where walk = opts.current;
+                    while (--walk >= 0) {
+                        const QString line = lpub->ldrawFile.readLine(walk.modelName,walk.lineNumber).trimmed();
+                        if (SubmodelPages::isStep(line))
+                            break;
+                        if (line.size() && line.at(0) >= QLatin1Char('1') && line.at(0) <= QLatin1Char('5'))
+                            opts.flags.partsAdded++;
+                    }
+                }
+                opts.current++;
+            } else if (opts.current.lineNumber < lpub->ldrawFile.size(opts.current.modelName)) {
                 QString const &line = lpub->ldrawFile.readLine(opts.current.modelName,opts.current.lineNumber).trimmed();
                 QStringList token;
                 split(line,token);
@@ -5460,7 +5556,10 @@ void Gui::drawPage(DrawPageFlags &dpFlags)
 
 void Gui::finishedCountingPages()
 {
-    if (static_cast<TraverseRc>(futureWatcher.result()) == HitAbortProcess) {
+    int result = 0;
+    if (! PageCount::takeResult(result))
+        return;     // the pages are counted again
+    if (static_cast<TraverseRc>(result) == HitAbortProcess) {
         Gui::setAbortProcess(true);
         return;
     }
@@ -5473,6 +5572,13 @@ void Gui::pagesCounted()
 
     if (Gui::maxPages > 1)
         Gui::maxPages--;
+
+    // the count for a jump forward ends at the page to display
+    Gui::pagesReady = ! Gui::buildModJumpForward && ! Gui::abortProcess();
+    if (Gui::pagesReady && gui->pageOverview && ! Gui::exporting())
+        gui->pageOverview->scheduleUpdate();
+    if (Gui::pagesReady && Preferences::modeGUI && ! Gui::exporting())
+        QTimer::singleShot(0, gui, []() { SubmodelUsages::showKeptPage(); });
 
 /*
 #ifdef QT_DEBUG_MODE

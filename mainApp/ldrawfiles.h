@@ -41,6 +41,7 @@
 #include <QFuture>
 
 #include "excludedparts.h"
+#include "submodelpages.h"
 #include "lpub_qtcompat.h"
 
 extern QList<QRegularExpression> LDrawHeaderRegExp;
@@ -264,6 +265,20 @@ public:
     }
 };
 
+/* Gives the page structure functions access to the loaded models */
+
+class LDrawFile;
+
+class LDrawModelSource : public ModelSource
+{
+public:
+    explicit LDrawModelSource(LDrawFile *ldrawFile) : _ldrawFile(ldrawFile) {}
+    QStringList lines(const QString &modelName) const override;
+    bool isSubmodel(const QString &modelName) const override;
+private:
+    LDrawFile *_ldrawFile;
+};
+
 class LDrawFile {
   private:
     QMap<QString, LDrawSubFile> _subFiles;
@@ -321,6 +336,8 @@ class LDrawFile {
     bool loadIncludeFile(const QString &mcFileName);
     void processMetaCommand(const QStringList &tokens);
   
+    SubmodelPlacements _submodelPlacements;
+
   protected:
 #if QT_VERSION >= QT_VERSION_CHECK(5,14,0)
     QRecursiveMutex ldrawMutex;
@@ -347,6 +364,13 @@ class LDrawFile {
       _missingItems.clear();
       _loadedItems.clear();
     }
+
+    // pages of the models, updated when a page is displayed
+    PageStructure                    pageStructure;
+
+    const SubmodelPlacements &submodelPlacements() const { return _submodelPlacements; }
+    // find the submodels with pages that are placed by a SUBMODEL_PAGES command
+    void updateSubmodelPlacements();
 
     static QStringList               _subFileOrder;
     static QStringList               _includeFileOrder;

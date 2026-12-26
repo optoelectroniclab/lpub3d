@@ -1,0 +1,790 @@
+/****************************************************************************
+**
+** This file may be used under the terms of the GNU General Public
+** License version 2.0 as published by the Free Software Foundation
+** and appearing in the file LICENSE.GPL included in the packaging of
+** this file.
+**
+****************************************************************************/
+
+#include "submodelpages.h"
+
+#include <QCoreApplication>
+#include <QRegularExpression>
+
+#include <algorithm>
+#include <functional>
+
+namespace {
+
+QString trText(const char *text)
+{
+    return QCoreApplication::translate("SubmodelPages", text);
+}
+
+bool matches(const QString &line, const char *pattern)
+{
+    return QRegularExpression(QLatin1String(pattern)).match(line).hasMatch();
+}
+
+/* arguments of an LPub command, e.g. { CALLOUT, BEGIN }, empty for other lines */
+QStringList lpubArguments(const QString &line)
+{
+    const QStringList argv = SubmodelPages::tokens(line);
+    if (argv.size() < 3 || argv[0] != QLatin1String("0") ||
+        (argv[1] != QLatin1String("!LPUB") && argv[1] != QLatin1String("LPUB")))
+        return QStringList();
+    return argv.mid(2);
+}
+
+bool startsWith(const QStringList &argv, std::initializer_list<const char *> values)
+{
+    int i = 0;
+    for (const char *value : values)
+        if (i >= argv.size() || argv[i++] != QLatin1String(value))
+            return false;
+    return true;
+}
+
+/*
+ * Follows the lines of a model in the way pages are counted: submodels in ignored parts,
+ * display model steps and called out submodels have no pages.
+ */
+class PageLineFilter
+{
+public:
+    /* returns true if the line may add pages of a submodel */
+    bool next(const QString &line)
+    {
+        if (line.startsWith(QLatin1Char('1')))
+            return !mCallout && !mIgnore && !mDisplayModel;
+        if (SubmodelPages::isStep(line)) {
+            mDisplayModel = false;
+            return false;
+        }
+        const QStringList argv = lpubArguments(line);
+        if (argv.isEmpty())
+            return false;
+        if (startsWith(argv, {"CALLOUT", "BEGIN"}))
+            mCallout = argv.size() == 2;
+        else if (startsWith(argv, {"CALLOUT", "END"}))
+            mCallout = false;
+        else if (startsWith(argv, {"PART", "BEGIN", "IGN"}))
+            mIgnore = true;
+        else if (startsWith(argv, {"PART", "END"}))
+            mIgnore = false;
+        else if (startsWith(argv, {"INSERT", "DISPLAY_MODEL"}))
+            mDisplayModel = true;
+        return argv[0] == QLatin1String("SUBMODEL_PAGES");
+    }
+
+private:
+    bool mCallout      = false;
+    bool mIgnore       = false;
+    bool mDisplayModel = false;
+};
+
+} // namespace
+
+/****************************************************************************
+ * Lines
+ ***************************************************************************/
+
+QStringList SubmodelPages::tokens(const QString &line)
+{
+    QStringList result;
+    const QString text = line.trimmed();
+    const bool part = text.startsWith(QLatin1String("1 ")) || text.startsWith(QLatin1String("1\t"));
+    int i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && text[i].isSpace())
+            i++;
+        if (i >= text.size())
+            break;
+        if (part && result.size() == 14) {      // file names may contain spaces
+            result << text.mid(i);
+            break;
+        }
+        int end;
+        if (text[i] == QLatin1Char('"') && (end = text.indexOf(QLatin1Char('"'), i + 1)) > 0) {
+            result << text.mid(i + 1, end - i - 1);
+            i = end + 1;
+        } else {
+            end = i;
+            while (end < text.size() && !text[end].isSpace())
+                end++;
+            result << text.mid(i, end - i);
+            i = end;
+        }
+    }
+    // previously hidden parts
+    if (result.size() > 2 && result[0] == QLatin1String("0") && result[1] == QLatin1String("GHOST"))
+        return tokens(text.mid(text.indexOf(QLatin1String("GHOST")) + 5));
+    return result;
+}
+
+bool SubmodelPages::isMirrored(const QStringList &t)
+{
+    if (t.size() != 15)
+        return false;
+    double m[9];
+    for (int i = 0; i < 9; i++)
+        m[i] = t[i + 5].toDouble();
+    const double det = m[0] * (m[4] * m[8] - m[5] * m[7])
+                     - m[1] * (m[3] * m[8] - m[5] * m[6])
+                     + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    return det < 0;
+}
+
+bool SubmodelPages::parseCommand(const QString &line, QString &submodel, bool &mirrored)
+{
+    if (!line.contains(QLatin1String("SUBMODEL_PAGES")))
+        return false;
+    const QStringList argv = lpubArguments(line);
+    if (argv.size() < 2 || argv[0] != QLatin1String("SUBMODEL_PAGES"))
+        return false;
+    mirrored = argv.size() > 2 && argv[1] == QLatin1String("MIRRORED");
+    submodel = argv.mid(mirrored ? 2 : 1).join(QLatin1Char(' '));
+    return !submodel.isEmpty();
+}
+
+QString SubmodelPages::command(const QString &submodel, bool mirrored)
+{
+    return QString("0 !LPUB SUBMODEL_PAGES %1\"%2\"")
+            .arg(mirrored ? QLatin1String("MIRRORED ") : QLatin1String(""), submodel);
+}
+
+bool SubmodelPages::isStep(const QString &line)
+{
+    if (!line.contains(QLatin1String("STEP")))
+        return false;
+    static const QRegularExpression rx(QStringLiteral("^\\s*0\\s+(STEP|ROTSTEP)\\b"));
+    return rx.match(line).hasMatch();
+}
+
+int SubmodelPages::endOfContent(const QStringList &lines)
+{
+    int end = lines.size();
+    while (end > 0 && (lines[end - 1].trimmed().isEmpty() || matches(lines[end - 1], "^\\s*0\\s+NOFILE\\b")))
+        end--;
+    return end;
+}
+
+int SubmodelPages::firstContentLine(const ModelSource &source, const QString &modelName)
+{
+    const QStringList lines = source.lines(modelName);
+    const int end = endOfContent(lines);
+    int first = 0;
+    for (int i = 0; i < end; i++) {
+        const QString line = lines[i].trimmed();
+        const QStringList argv = lpubArguments(line);
+        if (line.startsWith(QLatin1Char('0')) && !isStep(line)) {
+            if (argv.isEmpty()) {
+                // title, author, comments, !LDRAW_ORG, but not e.g. BUFEXCHG or GROUP
+                if (matches(line, "^0\\s+(BUFEXCHG|GHOST|GROUP|MLCAD|SYNTH|!?LEOCAD|!?LDCAD|!?TEXMAP|CLEAR)\\b"))
+                    break;
+                first = i + 1;
+                continue;
+            }
+            if (argv.contains(QLatin1String("GLOBAL")) ||
+                matches(argv[0], "^(START_(PAGE|STEP)_NUMBER|.*_ENABLED|CONTINUOUS_STEP_NUMBERS|"
+                                 "CONSOLIDATE_INSTANCE_COUNT.*)$")) {
+                first = i + 1;
+                continue;
+            }
+        } else if (line.isEmpty()) {
+            continue;
+        }
+        break;
+    }
+    return first;
+}
+
+/****************************************************************************
+ * Uses of submodels
+ ***************************************************************************/
+
+QList<SubmodelUsage> SubmodelPages::usages(const ModelSource &source, const QString &modelName, int first, int last)
+{
+    QList<SubmodelUsage> result;
+    const QStringList lines = source.lines(modelName);
+    last = qMin(last, int(lines.size()));
+
+    SubmodelUse use = SubmodelUsePlain;
+    int calloutTop = -1;
+    bool ignore = false;
+    bool open = false;      // the last result may get more submodels
+
+    for (int i = qMax(0, first); i < last; i++) {
+        const QString line = lines[i].trimmed();
+        if (isStep(line)) {
+            open = false;
+            continue;
+        }
+        const QStringList argv = lpubArguments(line);
+        if (startsWith(argv, {"CALLOUT", "BEGIN"})) {
+            use = argv.size() == 2                           ? SubmodelUseSteps
+                : argv[2] == QLatin1String("HIGHLIGHT")      ? SubmodelUseOutline
+                                                             : SubmodelUseInset;
+            calloutTop = i;
+            open = false;
+        } else if (startsWith(argv, {"CALLOUT", "END"})) {
+            for (SubmodelUsage &usage : result)
+                if (calloutTop >= 0 && usage.calloutTop == calloutTop)
+                    usage.calloutBottom = i;
+            use = SubmodelUsePlain;
+            calloutTop = -1;
+            open = false;
+        } else if (startsWith(argv, {"PART", "BEGIN", "IGN"})) {
+            ignore = true;
+            open = false;
+        } else if (startsWith(argv, {"PART", "END"})) {
+            ignore = false;
+        } else if (!argv.isEmpty()) {
+            if (calloutTop < 0)
+                open = false;
+        } else if (line.startsWith(QLatin1Char('1')) && !ignore) {
+            const QStringList part = tokens(line);
+            if (part.size() != 15 || !source.isSubmodel(part[14]))
+                continue;
+            const bool mirrored = isMirrored(part);
+            if (open && result.last().submodel == part[14] && result.last().mirrored == mirrored) {
+                result.last().lastLine = i;
+                result.last().count++;
+            } else {
+                SubmodelUsage usage;
+                usage.modelName  = modelName;
+                usage.submodel   = part[14];
+                usage.mirrored   = mirrored;
+                usage.use        = use;
+                usage.firstLine  = usage.lastLine = i;
+                usage.count      = 1;
+                usage.calloutTop = calloutTop;
+                result << usage;
+                open = true;
+            }
+        }
+    }
+
+    // an unterminated callout cannot be changed
+    for (SubmodelUsage &usage : result)
+        if (usage.calloutBottom < 0)
+            usage.calloutTop = -1;
+
+    return result;
+}
+
+SubmodelPages::PageContent SubmodelPages::pageContent(const ModelSource &source, const QString &modelName, int top, int bottom)
+{
+    PageContent content;
+    const QStringList lines = source.lines(modelName);
+    const int last = qMin(bottom, int(lines.size()) - 1);
+    bool parts = false, page = false;
+    for (int i = 0; i <= last; i++) {
+        const QString line = lines[i].trimmed();
+        if (line.isEmpty())
+            continue;
+        bool end = false;
+        if (line[0] >= QLatin1Char('1') && line[0] <= QLatin1Char('5')) {
+            parts = true;
+        } else if (isStep(line)) {
+            end = true;
+        } else {
+            const QStringList argv = lpubArguments(line);
+            if (startsWith(argv, {"INSERT", "COVER_PAGE"}) || startsWith(argv, {"INSERT", "PAGE"})) {
+                page = true;
+                if (i >= top)
+                    (argv[1] == QLatin1String("PAGE") ? content.insertedPage : content.coverPage) = true;
+            } else if (startsWith(argv, {"NOSTEP"})) {
+                page = true;                // no step number
+            }
+        }
+        if (end) {
+            if (parts && !page)
+                (i >= top ? content.steps : content.firstStep)++;
+            parts = page = false;
+        }
+    }
+    if (parts && !page)         // the last step of a model does not need a STEP line
+        content.steps++;
+    return content;
+}
+
+QList<SubmodelUsage> SubmodelPages::allUsages(const ModelSource &source, const QStringList &models, const QString &submodel)
+{
+    QList<SubmodelUsage> result;
+    for (const QString &model : models) {
+        const QList<SubmodelUsage> list = usages(source, model, 0, source.lines(model).size());
+        for (const SubmodelUsage &usage : list)
+            if (usage.submodel.compare(submodel, Qt::CaseInsensitive) == 0)
+                result << usage;
+    }
+    return result;
+}
+
+/****************************************************************************
+ * Placement of submodel pages
+ ***************************************************************************/
+
+QString SubmodelPlacements::key(const QString &submodel, bool mirrored)
+{
+    return submodel.toLower() + (mirrored ? QLatin1String(";1") : QLatin1String(";0"));
+}
+
+void SubmodelPlacements::update(const ModelSource &source, const QString &topModel)
+{
+    mPlacements.clear();
+
+    struct Usage { QString modelName; int lineNumber; QString line; };
+    QHash<QString, Usage> firstUsages;
+    QHash<QString, SubmodelPlacement> commands;
+
+    // collect commands and first uses
+    QSet<QString> visited;
+    std::function<void(const QString &, const QString &)> collect = [&](const QString &model, const QString &colour) {
+        visited.insert(model.toLower());
+        const QStringList lines = source.lines(model);
+        PageLineFilter filter;
+        for (int i = 0; i < lines.size(); i++) {
+            const QString line = lines[i].trimmed();
+            if (!filter.next(line))
+                continue;
+            QString submodel;
+            bool mirrored = false;
+            if (SubmodelPages::parseCommand(line, submodel, mirrored)) {
+                const QString id = key(submodel, mirrored);
+                if (!commands.contains(id)) {
+                    SubmodelPlacement placement;
+                    placement.modelName  = model;
+                    placement.lineNumber = i;
+                    placement.mirrored   = mirrored;
+                    commands.insert(id, placement);
+                }
+                continue;
+            }
+            QStringList part = SubmodelPages::tokens(line);
+            if (part.size() != 15 || !source.isSubmodel(part[14]))
+                continue;
+            if (part[1] == QLatin1String("16"))
+                part[1] = colour;
+            const QString id = key(part[14], SubmodelPages::isMirrored(part));
+            if (!firstUsages.contains(id))
+                firstUsages.insert(id, { model, i, part.join(QLatin1Char(' ')) });
+            if (!visited.contains(part[14].toLower()))
+                collect(part[14], part[1]);
+        }
+    };
+    collect(topModel, QLatin1String("16"));
+
+    for (auto it = commands.begin(); it != commands.end(); ++it) {
+        const auto usage = firstUsages.constFind(it.key());
+        if (usage == firstUsages.constEnd())
+            continue;   // not used at all or only without own pages
+        SubmodelPlacement placement = it.value();
+        placement.usageModelName  = usage->modelName;
+        placement.usageLineNumber = usage->lineNumber;
+        placement.usageLine       = usage->line;
+        mPlacements.insert(it.key(), placement);
+    }
+
+    // Drop commands that are never reached, e.g. in the submodel itself, as the pages would be lost
+    while (!mPlacements.isEmpty()) {
+        QSet<QString> reached;
+        std::function<void(const QString &, const QString &)> traverse = [&](const QString &id, const QString &model) {
+            if (reached.contains(id))
+                return;
+            reached.insert(id);
+            const QStringList lines = source.lines(model);
+            PageLineFilter filter;
+            for (int i = 0; i < lines.size(); i++) {
+                const QString line = lines[i].trimmed();
+                if (!filter.next(line))
+                    continue;
+                if (const SubmodelPlacement *placement = at(model, i)) {
+                    const QStringList part = SubmodelPages::tokens(placement->usageLine);
+                    traverse(key(part[14], placement->mirrored), part[14]);
+                    continue;
+                }
+                const QStringList part = SubmodelPages::tokens(line);
+                if (part.size() == 15 && source.isSubmodel(part[14])) {
+                    const bool mirrored = SubmodelPages::isMirrored(part);
+                    if (!contains(part[14], mirrored))
+                        traverse(key(part[14], mirrored), part[14]);
+                }
+            }
+        };
+        traverse(key(topModel, false), topModel);
+
+        bool changed = false;
+        for (auto it = mPlacements.begin(); it != mPlacements.end();) {
+            if (reached.contains(it.key())) {
+                ++it;
+            } else {
+                it = mPlacements.erase(it);
+                changed = true;
+            }
+        }
+        if (!changed)
+            break;
+    }
+}
+
+const SubmodelPlacement *SubmodelPlacements::at(const QString &modelName, int lineNumber) const
+{
+    for (auto it = mPlacements.constBegin(); it != mPlacements.constEnd(); ++it)
+        if (it->lineNumber == lineNumber && it->modelName.compare(modelName, Qt::CaseInsensitive) == 0)
+            return &it.value();
+    return nullptr;
+}
+
+bool SubmodelPlacements::contains(const QString &submodel, bool mirrored) const
+{
+    return !mPlacements.isEmpty() && mPlacements.contains(key(submodel, mirrored));
+}
+
+QList<QPair<QString, bool>> SubmodelPages::submodelsForFront(const ModelSource &source, const QString &topModel)
+{
+    // number of different models that use a submodel, and the order in which submodels are finished
+    QHash<QString, QSet<QString>> parents;
+    QHash<QString, QPair<QString, bool>> names;
+    QStringList finished;
+    QSet<QString> visited;
+
+    std::function<void(const QString &)> traverse = [&](const QString &model) {
+        const QStringList lines = source.lines(model);
+        PageLineFilter filter;
+        for (const QString &text : lines) {
+            const QString line = text.trimmed();
+            if (!filter.next(line))
+                continue;
+            const QStringList part = tokens(line);
+            if (part.size() != 15 || !source.isSubmodel(part[14]))
+                continue;
+            const bool mirrored = isMirrored(part);
+            const QString id = part[14].toLower() + (mirrored ? QLatin1String(";1") : QLatin1String(";0"));
+            parents[id].insert(model.toLower());
+            if (visited.contains(id))
+                continue;
+            visited.insert(id);
+            names.insert(id, { part[14], mirrored });
+            traverse(part[14]);
+            finished << id;
+        }
+    };
+    traverse(topModel);
+
+    // submodels that are only used in one other submodel stay with it
+    QList<QPair<QString, bool>> result;
+    for (const QString &id : finished)
+        if (parents[id].size() > 1 || parents[id].contains(topModel.toLower()))
+            result << names[id];
+    return result;
+}
+
+/****************************************************************************
+ * Pages
+ ***************************************************************************/
+
+void PageStructure::reset(const QString &topModel)
+{
+    mPages.clear();
+    mModels.clear();
+    Model model;
+    model.modelName = topModel;
+    mModels << model;
+    mCurrent = 0;
+}
+
+void PageStructure::beginModel(const Model &model)
+{
+    if (mCurrent < 0)
+        return;
+    mModels << model;
+    mModels.last().parent = mCurrent;
+    mModels.last().nextTop = 0;
+    int pagesBefore = 0;
+    for (const Page &page : mPages)
+        pagesBefore += page.model == mCurrent;
+    mModels.last().afterPages = pagesBefore;
+    mCurrent = mModels.size() - 1;
+}
+
+void PageStructure::endModel()
+{
+    if (mCurrent > 0)
+        mCurrent = mModels[mCurrent].parent;
+}
+
+void PageStructure::addPage(int number, int bottomLine)
+{
+    if (mCurrent < 0)
+        return;
+    Model &model = mModels[mCurrent];
+    Page page;
+    page.number = number;
+    page.model  = mCurrent;
+    page.top    = model.nextTop;
+    page.bottom = bottomLine;
+    mPages << page;
+    model.nextTop = bottomLine + 1;
+}
+
+bool PageStructure::operator==(const PageStructure &other) const
+{
+    if (mPages.size() != other.mPages.size() || mModels.size() != other.mModels.size())
+        return false;
+    for (int i = 0; i < mPages.size(); i++) {
+        const Page &a = mPages[i], &b = other.mPages[i];
+        if (a.number != b.number || a.model != b.model || a.top != b.top || a.bottom != b.bottom)
+            return false;
+    }
+    for (int i = 0; i < mModels.size(); i++) {
+        const Model &a = mModels[i], &b = other.mModels[i];
+        if (a.modelName != b.modelName || a.colour != b.colour || a.mirrored != b.mirrored ||
+            a.placed != b.placed || a.parent != b.parent || a.commandLine != b.commandLine ||
+            a.usageModelName != b.usageModelName || a.usageLineNumber != b.usageLineNumber)
+            return false;
+    }
+    return true;
+}
+
+/****************************************************************************
+ * Edits
+ ***************************************************************************/
+
+QList<LineEdit> SubmodelPages::unplaceSubmodel(const QStringList &models, const ModelSource &source,
+                                               const QString &submodel, bool mirrored)
+{
+    QList<LineEdit> edits;
+    for (const QString &model : models) {
+        const QStringList lines = source.lines(model);
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            QString name;
+            bool mirror = false;
+            if (parseCommand(lines[i], name, mirror) &&
+                (submodel.isEmpty() || (mirror == mirrored && name.compare(submodel, Qt::CaseInsensitive) == 0)))
+                edits << LineEdit{ LineEdit::Delete, model, i, QString() };
+        }
+    }
+    return edits;
+}
+
+QList<LineEdit> SubmodelPages::placeSubmodels(const ModelSource &source, const QStringList &models,
+                                              const QList<QPair<QString, bool>> &submodels,
+                                              const QString &targetModel, int targetLine)
+{
+    // Collect the lines to delete first, every model from bottom to top
+    QList<LineEdit> edits;
+    for (const auto &submodel : submodels)
+        edits << unplaceSubmodel(models, source, submodel.first, submodel.second);
+    std::stable_sort(edits.begin(), edits.end(), [](const LineEdit &a, const LineEdit &b) {
+        return a.modelName != b.modelName ? a.modelName < b.modelName : a.lineNumber > b.lineNumber;
+    });
+
+    int line = targetLine;
+    for (const LineEdit &edit : edits)
+        if (edit.lineNumber < targetLine && edit.modelName.compare(targetModel, Qt::CaseInsensitive) == 0)
+            line--;
+
+    for (const auto &submodel : submodels)
+        edits << LineEdit{ LineEdit::Insert, targetModel, line++, command(submodel.first, submodel.second) };
+    return edits;
+}
+
+namespace {
+
+/* the rotation that a step gets from its ROTSTEP line or a preceding one */
+QStringList stepRotations(const QStringList &lines, int end)
+{
+    QStringList result;
+    QString rotation;
+    for (int i = 0; i < end; i++) {
+        if (!SubmodelPages::isStep(lines[i]))
+            continue;
+        if (matches(lines[i], "^\\s*0\\s+ROTSTEP\\s+END\\b"))
+            rotation.clear();
+        else if (matches(lines[i], "^\\s*0\\s+ROTSTEP\\b"))
+            rotation = lines[i].trimmed();
+        result << rotation;
+    }
+    return result;
+}
+
+int stepCount(const QStringList &lines, int first, int last)
+{
+    int count = 0;
+    for (int i = first; i < last; i++)
+        count += SubmodelPages::isStep(lines[i]);
+    return count;
+}
+
+/* the edits that turn the lines before into the lines after, outside of the common start and end */
+QList<LineEdit> difference(const QString &modelName, const QStringList &before, const QStringList &after)
+{
+    QList<LineEdit> edits;
+    int start = 0;
+    while (start < before.size() && start < after.size() && before[start] == after[start])
+        start++;
+    int endBefore = before.size(), endAfter = after.size();
+    while (endBefore > start && endAfter > start && before[endBefore - 1] == after[endAfter - 1]) {
+        endBefore--;
+        endAfter--;
+    }
+    for (int i = endBefore - 1; i >= start; i--)
+        edits << LineEdit{ LineEdit::Delete, modelName, i, QString() };
+    for (int i = start; i < endAfter; i++)
+        edits << LineEdit{ LineEdit::Insert, modelName, i, after[i] };
+    return edits;
+}
+
+bool isMultiStep(const QString &line, const char *what)
+{
+    return startsWith(lpubArguments(line), {"MULTI_STEP", what});
+}
+
+} // namespace
+
+QList<LineEdit> SubmodelPages::movePages(const ModelSource &source, const QString &modelName,
+                                         int top, int bottom, int target, QString &error)
+{
+    const QStringList before = source.lines(modelName);
+    QStringList lines = before;
+    int end = endOfContent(lines);
+    error.clear();
+
+    if (target >= top && target <= bottom + 1)
+        return QList<LineEdit>();   // already there
+
+    for (int i = 0; i < end; i++) {
+        if (matches(lines[i], "^\\s*0\\s+BUFEXCHG\\b") ||
+            startsWith(lpubArguments(lines[i]), {"BUILD_MOD"})) {
+            error = trText("Pages of a model with buffer exchange or build modification commands cannot be moved.");
+            return QList<LineEdit>();
+        }
+        if (matches(lines[i], "^\\s*0\\s+ROTSTEP\\b.*\\bADD\\b")) {
+            error = trText("Pages of a model with additive ROTSTEP commands cannot be moved.");
+            return QList<LineEdit>();
+        }
+    }
+
+    // every page must end with a step
+    int last = end - 1;
+    while (last >= 0 && isMultiStep(lines[last], "END"))
+        last--;
+    if (last >= 0 && !isStep(lines[last])) {
+        lines.insert(last + 1, QLatin1String("0 STEP"));
+        end++;
+        if (bottom >= last)
+            bottom++;
+        if (target > last)
+            target++;
+    }
+    bottom = qMin(bottom, end - 1);
+    target = qMin(target, end);
+
+    // move the lines and the rotations of their steps
+    QStringList rotations = stepRotations(lines, end);
+    const int firstStep  = stepCount(lines, 0, top);
+    const int count      = stepCount(lines, top, bottom + 1);
+    int targetStep       = stepCount(lines, 0, target);
+    const QStringList block = lines.mid(top, bottom - top + 1);
+    const QStringList blockRotations = rotations.mid(firstStep, count);
+
+    for (int i = 0; i < block.size(); i++)
+        lines.removeAt(top);
+    for (int i = 0; i < count; i++)
+        rotations.removeAt(firstStep);
+    if (target > top) {
+        target -= block.size();
+        targetStep -= count;
+    }
+    for (int i = 0; i < block.size(); i++)
+        lines.insert(target + i, block[i]);
+    for (int i = 0; i < count; i++)
+        rotations.insert(targetStep + i, blockRotations[i]);
+
+    // restore the rotation of every step
+    QString active;
+    int step = 0;
+    for (int i = 0; i < end; i++) {
+        if (!isStep(lines[i]))
+            continue;
+        const QString wanted = rotations.value(step++);
+        const bool plain = matches(lines[i], "^\\s*0\\s+STEP\\b");
+        if (plain ? active != wanted : true) {
+            const QString line = wanted.isEmpty()
+                    ? QLatin1String(active.isEmpty() ? "0 STEP" : "0 ROTSTEP END") : wanted;
+            // keep the text of lines that already have the right effect
+            const bool ends = matches(lines[i], "^\\s*0\\s+ROTSTEP\\s+END\\b");
+            if (!(ends && wanted.isEmpty()) && lines[i].trimmed() != line)
+                lines[i] = line;
+        }
+        active = wanted;
+    }
+
+    return difference(modelName, before, lines);
+}
+
+QList<LineEdit> SubmodelPages::mergePages(const ModelSource &source, const QString &modelName,
+                                          int top, int bottom, QString &error)
+{
+    const QStringList before = source.lines(modelName);
+    const int end = endOfContent(before);
+    error.clear();
+    bottom = qMin(bottom, end - 1);
+
+    QStringList commands, steps;
+    for (int i = top; i <= bottom; i++) {
+        const QStringList argv = lpubArguments(before[i]);
+        if (startsWith(argv, {"INSERT"}) && argv.size() > 1 &&
+            (argv[1] == QLatin1String("PAGE")  || argv[1] == QLatin1String("COVER_PAGE") ||
+             argv[1] == QLatin1String("MODEL") || argv[1] == QLatin1String("DISPLAY_MODEL"))) {
+            error = trText("Cover pages, inserted pages and display model pages cannot be merged.");
+            return QList<LineEdit>();
+        }
+        if (startsWith(argv, {"SUBMODEL_PAGES"}))
+            commands << before[i];      // the submodels are built before the merged page
+        else if (!isMultiStep(before[i], "BEGIN") && !isMultiStep(before[i], "END"))
+            steps << before[i];
+    }
+    while (!steps.isEmpty() && steps.last().trimmed().isEmpty())
+        steps.removeLast();
+    if (steps.isEmpty())
+        return QList<LineEdit>();
+    if (!isStep(steps.last()))
+        steps << QLatin1String("0 STEP");
+
+    QStringList after = before.mid(0, top);
+    after << commands << QLatin1String("0 !LPUB MULTI_STEP BEGIN") << steps << QLatin1String("0 !LPUB MULTI_STEP END");
+    after << before.mid(bottom + 1);
+    return difference(modelName, before, after);
+}
+
+QList<LineEdit> SubmodelPages::splitPage(const ModelSource &source, const QString &modelName,
+                                         int top, int bottom, QString &error)
+{
+    const QStringList lines = source.lines(modelName);
+    error.clear();
+    QList<LineEdit> edits;
+    for (int i = qMin(bottom, int(lines.size()) - 1); i >= top; i--)
+        if (startsWith(lpubArguments(lines[i]), {"MULTI_STEP"}) &&
+            (isMultiStep(lines[i], "BEGIN") || isMultiStep(lines[i], "END") || isMultiStep(lines[i], "DIVIDER") ||
+             isMultiStep(lines[i], "DIVIDER_POINTER") || isMultiStep(lines[i], "DIVIDER_POINTER_ATTRIBUTE")))
+            edits << LineEdit{ LineEdit::Delete, modelName, i, QString() };
+    if (edits.isEmpty())
+        error = trText("This page has only one step.");
+    return edits;
+}
+
+void SubmodelPages::apply(const QList<LineEdit> &edits, const QString &modelName, QStringList &lines)
+{
+    for (const LineEdit &edit : edits) {
+        if (edit.modelName.compare(modelName, Qt::CaseInsensitive) != 0)
+            continue;
+        switch (edit.type) {
+        case LineEdit::Insert:  lines.insert(edit.lineNumber, edit.line);  break;
+        case LineEdit::Replace: lines[edit.lineNumber] = edit.line;        break;
+        case LineEdit::Delete:  lines.removeAt(edit.lineNumber);           break;
+        }
+    }
+}

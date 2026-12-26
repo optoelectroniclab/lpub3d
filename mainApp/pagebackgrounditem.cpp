@@ -32,6 +32,7 @@
 #include <QGraphicsSceneContextMenuEvent>
 #include <QFileDialog>
 #include "commonmenus.h"
+#include "submodelusage.h"
 #include "ranges_element.h"
 #include "range.h"
 #include "range_element.h"
@@ -94,7 +95,7 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
   QAction *addPrevStepAction         = nullptr;
   QAction *calloutAction             = nullptr;
   QAction *calloutNoPointAction      = nullptr;
-  QAction *assembledAction           = nullptr;
+  QAction *gotoUsageAction           = nullptr;
   QAction *ignoreAction              = nullptr;
   QAction *partAction                = nullptr;
   QAction *refreshPageCacheAction    = nullptr;
@@ -138,11 +139,8 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
           calloutNoPointAction       = lpub->getAct("calloutNoPointAction.1");
           commonMenus.addAction(calloutNoPointAction,menu);
 
-          // FIXME: don't allow this if it already got an assembled.
-          if (canConvertToCallout(&page->meta)) {
-              assembledAction        = lpub->getAct("assembledAction.1");
-              commonMenus.addAction(assembledAction,menu);
-          }
+          gotoUsageAction            = lpub->getAct("gotoUsageAction.1");
+          commonMenus.addAction(gotoUsageAction,menu);
 
           ignoreAction               = lpub->getAct("ignoreAction.1");
           commonMenus.addAction(ignoreAction,menu);
@@ -150,6 +148,12 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
           partAction                 = lpub->getAct("partAction.1");
           commonMenus.addAction(partAction,menu);
       }
+
+      // how the submodels on this page are shown
+      for (const PageStructure::Page &record : lpub->ldrawFile.pageStructure.pages())
+          if (record.number == Gui::displayPageNum)
+              SubmodelUsages::addToMenu(menu,lpub->ldrawFile.pageStructure.models()[record.model].modelName,
+                                        record.top,record.bottom);
   }
 
   QAction *perStepAction             = nullptr;
@@ -199,7 +203,7 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
   QAction *selectedAction            = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr) {
+  if (selectedAction == nullptr || SubmodelUsages::trigger(selectedAction)) {
       return;
   }
 
@@ -224,8 +228,9 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
         convertToCallout(&page->meta, page->bottom.modelName, page->isMirrored, false);
       } else if (selectedAction == calloutNoPointAction) {
         convertToCallout(&page->meta, page->bottom.modelName, page->isMirrored, false, true);
-      } else if (selectedAction == assembledAction) {
-        convertToCallout(&page->meta, page->bottom.modelName, page->isMirrored, true);
+      } else if (selectedAction == gotoUsageAction) {
+        const SubmodelStack &usage = page->meta.submodelStack.last();
+        SubmodelUsages::gotoLine(usage.usageModelName, usage.usageLineNumber);
       } else if (selectedAction == ignoreAction) {
         convertToIgnore(&page->meta);
       } else if (selectedAction == partAction) {

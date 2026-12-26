@@ -16,6 +16,7 @@
 ****************************************************************************/
 
 #include "lpub.h"
+#include "pagecount.h"
 #include "commands.h"
 #include "editwindow.h"
 #include "pairdialog.h"
@@ -30,6 +31,7 @@ QString Gui::topLevelFile()
 
 void Gui::insertLine(const Where &here, const QString &line, QUndoCommand *parent)
 {
+  PageCount::wait();
   if (lpub->ldrawFile.contains(here.modelName)) {
     undoStack->push(new InsertLineCommand(&lpub->ldrawFile,here,line,parent));
   }
@@ -37,6 +39,7 @@ void Gui::insertLine(const Where &here, const QString &line, QUndoCommand *paren
 
 void Gui::appendLine(const Where &here, const QString &line, QUndoCommand *parent)
 {
+  PageCount::wait();
   if (lpub->ldrawFile.contains(here.modelName)) {
     undoStack->push(new AppendLineCommand(&lpub->ldrawFile,here,line,parent));
   }
@@ -44,6 +47,7 @@ void Gui::appendLine(const Where &here, const QString &line, QUndoCommand *paren
       
 void Gui::replaceLine(const Where &here, const QString &line, QUndoCommand *parent)
 {
+  PageCount::wait();
   if (lpub->ldrawFile.contains(here.modelName) &&
       here.lineNumber < lpub->ldrawFile.size(here.modelName)) {
 
@@ -53,6 +57,7 @@ void Gui::replaceLine(const Where &here, const QString &line, QUndoCommand *pare
 
 void Gui::deleteLine(const Where &here, QUndoCommand *parent)
 {
+  PageCount::wait();
   if (lpub->ldrawFile.contains(here.modelName) &&
       here.lineNumber < lpub->ldrawFile.size(here.modelName)) {
     undoStack->push(new DeleteLineCommand(&lpub->ldrawFile,here,parent));
@@ -66,6 +71,7 @@ QString Gui::readLine(const Where &here)
 
 void Gui::beginMacro(QString name)
 {
+  PageCount::wait(); // the lines are changed
   ++macroNesting;
   undoStack->beginMacro(name);
 }
@@ -99,6 +105,8 @@ void Gui::contentsChange(
       return;
   }
 
+  PageCount::wait();
+
   QString  charsRemoved;
 
   /* Calculate the characters removed from the LDrawFile */
@@ -129,6 +137,7 @@ void Gui::setBuildModClearStepKey(const QString &text)
 
 void Gui::undo()
 {
+  PageCount::wait();
   if (undoStack->undoText() == "commandEdit" && editWindow->updateEnabled()) {
       emit editWindow->triggerUndoSig();
       return;
@@ -153,6 +162,7 @@ void Gui::undo()
 
 void Gui::redo()
 {
+  PageCount::wait();
   if (undoStack->redoText() == "commandEdit" && !editWindow->updateEnabled()) {
       emit editWindow->triggerRedoSig();
       return;

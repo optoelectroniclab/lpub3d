@@ -213,6 +213,8 @@ enum Rc {
          NoStepRc,
 
          EndOfFileRc,
+
+         SubmodelPagesRc,
 };
 
 enum DoubleSpinEnc {
@@ -239,33 +241,31 @@ public:
   QString modelName;
   int     lineNumber;
   int     stepNumber;
+  // Where the submodel is added to its parent. This differs from modelName and
+  // lineNumber, where the page traversal continues, if the pages of the submodel
+  // are placed elsewhere with the SUBMODEL_PAGES command.
+  QString usageModelName;
+  int     usageLineNumber;
   SubmodelStack(QString _modelName, int _lineNumber, int _stepNumber)
   {
     modelName = _modelName;
     lineNumber = _lineNumber;
     stepNumber = _stepNumber;
+    usageModelName = _modelName;
+    usageLineNumber = _lineNumber;
   }
   SubmodelStack()
   {
     modelName = "undefined";
     lineNumber = 0;
     stepNumber = 0;
+    usageModelName = modelName;
+    usageLineNumber = 0;
   }
-  SubmodelStack operator=(const SubmodelStack &rhs)
+  void setUsage(const QString &_modelName, int _lineNumber)
   {
-    if (this != &rhs)
-    {
-      modelName = rhs.modelName;
-      lineNumber = rhs.lineNumber;
-      stepNumber = rhs.stepNumber;
-    }
-    return *this;
-  }
-  SubmodelStack(const SubmodelStack &rhs)
-  {
-    modelName = rhs.modelName;
-    lineNumber = rhs.lineNumber;
-    stepNumber = rhs.stepNumber;
+    usageModelName = _modelName;
+    usageLineNumber = _lineNumber;
   }
 };
 
@@ -2907,7 +2907,10 @@ class CalloutBeginMeta : public RcMeta
 
 private:
 public:
-  enum CalloutMode { Unassembled, Assembled, Rotated } mode;
+  // Unassembled: the building steps of the submodel
+  // Assembled/Rotated: an image of the finished submodel
+  // Highlight: no callout, the submodel is outlined in the assembly image
+  enum CalloutMode { Unassembled, Assembled, Rotated, Highlight } mode;
 
   CalloutMode value()
   {
@@ -3872,6 +3875,19 @@ public:
 
 /*------------------------*/
 
+// Outline of submodels that are highlighted in the assembly image (CALLOUT BEGIN HIGHLIGHT)
+
+class SubmodelOutlineMeta : public BranchMeta
+{
+public:
+  StringMeta color;
+  FloatMeta  thickness;  // millimetres
+  SubmodelOutlineMeta();
+  virtual void init(BranchMeta *parent, QString name);
+};
+
+/*------------------------*/
+
 class LPubMeta : public BranchMeta
 {
 public:
@@ -3893,6 +3909,8 @@ public:
   PartIgnMeta          partSub;
   InsertMeta           insert;
   StringMeta           include;
+  StringMeta           submodelPages;
+  SubmodelOutlineMeta  submodelOutline;
   NoStepMeta           nostep;
   FadeStepsMeta        fadeSteps;
   HighlightStepMeta    highlightStep;

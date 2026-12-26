@@ -331,6 +331,7 @@
 
 #include <QtGlobal>
 #include <QMainWindow>
+#include <functional>
 #include <QMenuBar>
 #include <QAction>
 #include <QToolBar>
@@ -419,6 +420,7 @@ class UpdateCheck;
 class LGraphicsView;
 class LGraphicsScene;
 class PageBackgroundItem;
+class PageOverview;
 
 class Pointer;
 class PagePointer;
@@ -490,6 +492,7 @@ public:
   static bool     exportSvg;            // export pages as one Inkscape multi-page SVG
   static QString  saveFileName;         // user specified output file Name [commandline only]
 
+  static bool     pagesReady;           // all pages are counted, ldrawFile.pageStructure is complete
   static QList<Where> topOfPages;       // topOfStep list of modelName and lineNumber for each page
 
   static RendererData savedRendererData;// store current renderer data when temporarily switching renderer;
@@ -551,6 +554,16 @@ public:
   static bool processPageRange(const QString &range);
 
   static void displayPage();
+
+  /* image of the displayed page that fits in the given size */
+  QImage displayedPageImage(const QSize &size);
+
+  /*
+   * Render pages to small images. finished gets the index and the image of every page and returns false to
+   * cancel. Afterwards the displayed page is drawn again. Returns true if all pages are complete.
+   */
+  bool renderPageImages(const QList<int> &pageNumbers, const QSize &size,
+                        const std::function<bool(int, const QImage &)> &finished);
 
   static bool continuousPageDialog(PageDirection d);
 
@@ -2070,6 +2083,8 @@ private:
   bool eventFilter(QObject *object, QEvent *event) override;
 
   QDockWidget       *commandEditDockWindow;
+  QDockWidget       *pageOverviewDockWindow = nullptr;
+  PageOverview      *pageOverview           = nullptr;
   QDockWidget       *visualEditDockWindow;
   QDockWidget       *previewDockWindow;
 
@@ -2170,6 +2185,7 @@ private:
 
   friend class PartWorker;
   friend class DialogExportPages;
+  friend class PageOverview;
 };
 
 /******************************

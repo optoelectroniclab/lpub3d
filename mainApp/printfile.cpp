@@ -42,6 +42,7 @@
 #include "paths.h"
 #include "lpub.h"
 #include "progress_dialog.h"
+#include "pagebackgrounditem.h"
 #include "dialogexportpages.h"
 #include "backgrounditem.h"
 #include "messageboxresizable.h"
@@ -1646,6 +1647,86 @@ void Gui::exportAsPdf()
       LogType logType = Preferences::modeGUI ? LOG_INFO_STATUS : LOG_INFO;
       emit gui->messageSig(logType, tr("Export to pdf completed! %1").arg(exportTime));
   }
+}
+
+QImage Gui::displayedPageImage(const QSize &size)
+{
+  if (! KpageView || ! KpageView->pageBackgroundItem || ! KpageView->scene())
+      return QImage();
+  const QRectF pageRect = KpageView->pageBackgroundItem->mapRectToScene(KpageView->pageBackgroundItem->boundingRect());
+  if (pageRect.isEmpty())
+      return QImage();
+  QImage image(pageRect.size().scaled(size, Qt::KeepAspectRatio).toSize(), QImage::Format_ARGB32_Premultiplied);
+  image.fill(Qt::white);
+  QPainter painter(&image);
+  painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+  KpageView->scene()->render(&painter, image.rect(), pageRect);
+  return image;
+}
+
+bool Gui::renderPageImages(const QList<int> &pageNumbers, const QSize &size,
+                           const std::function<bool(int, const QImage &)> &finished)
+{
+  if (Gui::exporting() || Gui::ContinuousPage())
+      return false;
+
+  const int displayPageNum = Gui::displayPageNum;
+  const bool waitForCount  = Gui::countWaitForFinished(); // set by the export
+  bool complete = true;
+
+  // the Visual Editor must not use the shared OpenGL context meanwhile
+  emit gui->setExportingSig(true);
+
+  gui->KexportScene = LGraphicsScene(gui);
+  gui->KexportView = LGraphicsView(&gui->KexportScene);
+
+  // initialize page sizes
+  DrawPageFlags dpFlags;
+  dpFlags.printing = true;
+  Gui::displayPageNum = 0;
+  Gui::drawPage(dpFlags);
+  Gui::clearPage();
+
+  for (int i = 0; i < pageNumbers.size() && complete; i++) {
+      Gui::displayPageNum = pageNumbers[i];
+      float width = 0.0f, height = 0.0f;
+      gui->getExportPageSize(width, height);
+      if (width < 1.0f || height < 1.0f) {
+          complete = false;
+          break;
+      }
+      const QRectF pageRect(0.0, 0.0, int(width), int(height));
+      gui->KexportView.setMinimumSize(pageRect.size().toSize());
+      gui->KexportView.setMaximumSize(pageRect.size().toSize());
+      gui->KexportView.setGeometry(pageRect.toRect());
+      gui->KexportView.setSceneRect(pageRect);
+      Gui::clearPage();
+      dpFlags.printing = true;
+      Gui::drawPage(dpFlags);
+      if (Gui::abortProcess()) {
+          complete = false;
+          break;
+      }
+      gui->KexportScene.setSceneRect(pageRect);
+
+      // render at twice the size, the lines of the images are too thin otherwise
+      const QSize target = pageRect.size().scaled(size, Qt::KeepAspectRatio).toSize();
+      QImage image(target * 2, QImage::Format_ARGB32_Premultiplied);
+      image.fill(Qt::white);
+      QPainter painter(&image);
+      painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+      gui->KexportScene.render(&painter, image.rect(), pageRect);
+      painter.end();
+      Gui::clearPage();
+      complete = finished(i, image.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+  }
+
+  emit gui->setExportingSig(false);
+  Gui::setAbortProcess(false);
+  Gui::setCountWaitForFinished(waitForCount);
+  Gui::displayPageNum = displayPageNum;
+  Gui::displayPage();
+  return complete;
 }
 
 void Gui::exportAs(const QString &_suffix)

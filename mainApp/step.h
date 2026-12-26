@@ -70,6 +70,7 @@ class Step : public AbstractRangeElement
     CsiItem              *csiItem;
     Placement             csiPlacement;
     QPixmap               csiPixmap;
+    QImage                outlineMask;      // area of the submodels to outline in the assembly image
     RotateIconMeta        rotateIconMeta;
     RotateIconItem        rotateIcon;
     UnitsMeta             stepSize;
@@ -161,6 +162,14 @@ class Step : public AbstractRangeElement
            QVector<int> const &lineTypeIndexes,
            QPixmap            *pixmap,
            Meta               &meta);
+
+    // Render the area of the given parts, a selection of the lines in csiParts, to outline them
+    void createOutlineMask(
+           QString      const &addLine,
+           QStringList  const &csiParts,
+           QStringList  const &outlineParts,
+           Meta               &meta);
+    void addOutline(Meta *meta);
 
     QStringList configureModelStep(
         const QStringList &csiParts,

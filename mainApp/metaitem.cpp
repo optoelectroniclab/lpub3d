@@ -52,6 +52,11 @@
 #include "csiitem.h"
 #include "commonmenus.h"
 #include "messageboxresizable.h"
+#include "imageoutline.h"
+#include "submodelusage.h"
+
+#include <QCryptographicHash>
+#include <QSet>
 
 #include "backgrounddialog.h"
 #include "bomoptionsdialog.h"
@@ -232,6 +237,21 @@ int MetaItem::removeFirstStep(
   return sum;
 }
 
+/* First line of the callout with the building steps of a submodel that ends at the given line,
+ * -1 if the callout shows an image of the submodel */
+
+static int calloutTop(Where walk)
+{
+  for (--walk; walk.lineNumber >= 0; walk--) {
+    QStringList argv;
+    split(lpub->ldrawFile.readLine(walk.modelName,walk.lineNumber),argv);
+    if (argv.size() >= 4 && argv[0] == "0" && (argv[1] == "!LPUB" || argv[1] == "LPUB") &&
+        argv[2] == "CALLOUT" && argv[3] == "BEGIN")
+      return argv.size() == 4 ? walk.lineNumber : -1;
+  }
+  return -1;
+}
+
 int MetaItem::countInstances(Meta *meta, const QString &modelName, const QString &modelColour, const int countInstances)
 {
   bool countAtStep = countInstances == CountAtStep;
@@ -252,7 +272,7 @@ int MetaItem::countInstances(Meta *meta, const QString &modelName, const QString
 
   SubmodelStack tos = meta->submodelStack[meta->submodelStack.size() - 1];
 
-  Where subModel(tos.modelName,0);
+  Where subModel(tos.usageModelName,0);
   if (countAtModel)
     lpub->ldrawFile.skipHeader(subModel.modelName,subModel.lineNumber);
 
@@ -264,7 +284,7 @@ int MetaItem::countInstances(Meta *meta, const QString &modelName, const QString
  *
  */
 
-  Where step(tos.modelName,tos.lineNumber);
+  Where step(tos.usageModelName,tos.usageLineNumber);
 
 /* For CountAtStep we want to scan backward to see if there
  * is another submodel just like this one then we scan the lines
@@ -320,20 +340,10 @@ int MetaItem::countInstances(Meta *meta, const QString &modelName, const QString
           if (argv.size() == 4 && argv[0] == "0" &&
              (argv[1] == "!LPUB" || argv[1] == "LPUB") &&
               argv[2] == "CALLOUT" && argv[3] == "END") {
-            //process callout content
-            for (--walkBack; walkBack.lineNumber >= 0; walkBack--) {
-              QString calloutLine = lpub->ldrawFile.readLine(walkBack.modelName,walkBack.lineNumber);
-              QStringList tokens;
-              split(calloutLine,tokens);
-              if (tokens.size() == 15 && tokens[0] == "1") {
-                ignorePartLine = true;
-              } else if (tokens.size() == 4 && tokens[0] == "0" &&
-                        (tokens[1] == "!LPUB" || tokens[1] == "LPUB") &&
-                         tokens[2] == "CALLOUT" && tokens[3] == "BEGIN") {
-                ignorePartLine = false;
-                break;
-              }
-            }
+            // skip the callout, but count the submodels if it only shows an image of them
+            const int top = calloutTop(walkBack);
+            if (top >= 0)
+              walkBack.lineNumber = top;
           } // callout submodel
           // build modification content are not counted
           else if (argv.size() >= 4 && argv[0] == "0" &&
@@ -479,7 +489,7 @@ int MetaItem::countInstancesInStep(Meta *meta, const QString &modelName) {
      parent file so we use it to target the correct STEP*/
 
     SubmodelStack tos = meta->submodelStack[meta->submodelStack.size() - 1];
-    Where step(tos.modelName,tos.lineNumber);
+    Where step(tos.usageModelName,tos.usageLineNumber);
 
   /* Now we want to scan backward to see if there is another
    * submodel just like this one then we scan the lines
@@ -533,21 +543,10 @@ int MetaItem::countInstancesInStep(Meta *meta, const QString &modelName) {
         if (argv.size() == 4 && argv[0] == "0" &&
            (argv[1] == "!LPUB" || argv[1] == "LPUB") &&
             argv[2] == "CALLOUT" && argv[3] == "END") {
-          //process callout content
-          for (--walkBack; walkBack.lineNumber >= 0; walkBack--) {
-            QString calloutLine = lpub->ldrawFile.readLine(walkBack.modelName,walkBack.lineNumber);
-            QStringList tokens;
-            split(calloutLine,tokens);
-            if (tokens.size() == 15 && tokens[0] == "1") {
-              ignorePartLine = true;
-            } else
-            if (tokens.size() == 4 && tokens[0] == "0" &&
-               (tokens[1] == "!LPUB" || tokens[1] == "LPUB") &&
-                tokens[2] == "CALLOUT" && tokens[3] == "BEGIN") {
-              ignorePartLine = false;
-              break;
-            }
-          }
+          // skip the callout, but count the submodels if it only shows an image of them
+          const int top = calloutTop(walkBack);
+          if (top >= 0)
+            walkBack.lineNumber = top;
         } // callout submodel
         // build modification content are not counted
         else if (argv.size() >= 4 && argv[0] == "0" &&
@@ -683,7 +682,7 @@ int MetaItem::countInstancesInModel(Meta *meta, const QString &modelName) {
    parent file so we use it to target the correct SUBMODEL*/
 
   SubmodelStack tos = meta->submodelStack[meta->submodelStack.size() - 1];
-  Where subModel(tos.modelName,0);
+  Where subModel(tos.usageModelName,0);
   lpub->ldrawFile.skipHeader(subModel.modelName,subModel.lineNumber);
 
     /* Scan the lines following this line, to see if there is another
@@ -1401,7 +1400,7 @@ void MetaItem::convertToIgnore(Meta *meta)
   Gui::maxPages = -1;
 
   SubmodelStack tos = meta->submodelStack[meta->submodelStack.size() - 1];
-  Where calledOut(tos.modelName,tos.lineNumber);
+  Where calledOut(tos.usageModelName,tos.usageLineNumber);
   Where here = calledOut+1;
   beginMacro("ignoreSubmodel");
   insertMeta(here,      "0 !LPUB PART END");
@@ -1414,7 +1413,7 @@ void MetaItem::convertToPart(Meta *meta)
   Gui::maxPages = -1;
 
   SubmodelStack tos = meta->submodelStack[meta->submodelStack.size() - 1];
-  Where calledOut(tos.modelName,tos.lineNumber);
+  Where calledOut(tos.usageModelName,tos.usageLineNumber);
   Where here = calledOut+1;
   QString line = lpub->ldrawFile.readLine(calledOut.modelName,calledOut.lineNumber);
   QStringList tokens;
@@ -4253,10 +4252,10 @@ int MetaItem::nestCallouts(
                                && argv[3] == "BEGIN"
                                && argv[4] == "IGN") {
             partIgnore = true;
-          } else if (argv.size() == 5 && argv[2] == "PART"
+          } else if (argv.size() == 4 && argv[2] == "PART"
                                       && argv[3] == "END") {
             partIgnore = false;
-          } else if (argv.size() == 4 && argv[2] == "CALLOUT"
+          } else if (argv.size() >= 4 && argv[2] == "CALLOUT"
                                       && argv[3] == "BEGIN") {
             callout = true;
           } else if (argv.size() == 4 && argv[2] == "CALLOUT"
@@ -4275,7 +4274,7 @@ int MetaItem::nestCallouts(
         if (argv.size() == 15 && argv[0] == "1") {
           if (lpub->ldrawFile.isSubmodel(argv[14])) {
             meta->submodelStack << SubmodelStack(walk.modelName,walk.lineNumber,0);
-            addCalloutMetas(meta,argv[14],isMirrored,pointerless);
+            addCalloutMetas(meta,argv[14],isMirrored,false,pointerless);
             nestCallouts(meta,argv[14],isMirrored,pointerless);
             meta->submodelStack.removeLast();
             restart = true;
@@ -4292,7 +4291,7 @@ bool MetaItem::canConvertToCallout(
   Meta *meta)
 {
   SubmodelStack tos = meta->submodelStack[meta->submodelStack.size() - 1];
-  Where walkBack(tos.modelName,tos.lineNumber);
+  Where walkBack(tos.usageModelName,tos.usageLineNumber);
 
   for (; walkBack.lineNumber >= 0; walkBack--) {
     QString line = lpub->ldrawFile.readLine(walkBack.modelName,walkBack.lineNumber);
@@ -4364,7 +4363,7 @@ void MetaItem::addCalloutMetas(
      parent file */
 
   SubmodelStack tos = meta->submodelStack[meta->submodelStack.size() - 1];
-  Where calledOut(tos.modelName,tos.lineNumber);
+  Where calledOut(tos.usageModelName,tos.usageLineNumber);
 
   /* Now scan the lines following this line, to see if there is another
    * part just like this one that needs to be added as a callout
@@ -5236,228 +5235,64 @@ QPointF MetaItem::defaultPointerTip(
   int     instance,
   bool    isMirrored)
 {
-  QPointF centerOffset = QPointF(0.5,0.5);
+  const QPointF centerOffset = QPointF(0.5,0.5);
 
-  /*
-   * Create a "transwhite" version of the submodel that calls out our callout
-   */
+  // Gather all parts of the assembly image up to the end of the step, so the size is the
+  // same. The submodel is blue and everything else is white.
 
-  QString monoOutName = QDir::currentPath() + "/" + Paths::tmpDir + "/" + modelName;
-  monoOutName = makeMonoName(monoOutName,monoColor[TransWhite]);
-  monoColorSubmodel(modelName,monoOutName,monoColor[TransWhite]);
+  QStringList csiParts, argv;
+  QCryptographicHash hash(QCryptographicHash::Sha1);
+  QSet<QString> written;
+  int  instances = 0;
+  bool ignore    = false;
+  bool found     = false;
+  for (int i = 0; i < lpub->ldrawFile.size(modelName); i++) {
+    const QString line = lpub->ldrawFile.readLine(modelName,i).trimmed();
+    if (SubmodelPages::isStep(line)) {
+      if (i >= lineNumber && found)
+        break;
+      continue;
+    }
+    argv = SubmodelPages::tokens(line);
+    if (argv.size() < 3)
+      continue;
+    if (argv[0] == "0") {
+      const QString meta = argv.mid(1).join(' ');
+      if (meta.endsWith("PART BEGIN IGN") || meta.startsWith("MLCAD SKIP_BEGIN") || meta.contains("BUILD_MOD END_MOD"))
+        ignore = true;
+      else if (meta.endsWith("PART END") || meta.startsWith("MLCAD SKIP_END") || meta.contains("BUILD_MOD END"))
+        ignore = false;
+    } else if (! ignore) {
+      const bool highlighted = i >= lineNumber && ! found && argv.size() == 15 &&
+                               argv[14].compare(subModel,Qt::CaseInsensitive) == 0 &&
+                               lpub->ldrawFile.mirrored(argv) == isMirrored &&
+                               instances++ == instance;
+      found |= highlighted;
+      csiParts << SubmodelRender::colouredLine(
+                    line, highlighted ? ImageOutline::HighlightedColour : ImageOutline::OtherColour,
+                    highlighted ? "mono_in_" : "mono_out_", hash, written);
+    }
+  }
 
-  QFile inFile(monoOutName);
-  if ( ! inFile.open(QFile::ReadOnly | QFile::Text)) {
-    emit gui->messageSig(LOG_ERROR,QString("Cannot read defaultPointerTip file %1: %2.")
-                         .arg(monoOutName, inFile.errorString()));
+  if (! found)
     return centerOffset;
+
+  QString addLine = "1 0 0 0 0 1 0 0 0 1 0 0 0 1 " + modelName;
+  if (isMirrored && meta.submodelStack.size() > 1) {
+    SubmodelStack tos = meta.submodelStack[meta.submodelStack.size() - 2];
+    addLine = lpub->ldrawFile.readLine(tos.usageModelName,tos.usageLineNumber);
   }
 
-  QTextStream in(&inFile);
-  QStringList csiParts;
-
-  /*
-   * Gather up the "transwhite" parent model up to the callout
-   */
-
-  // line adjustment for custom color entry
-  int colorLines         = 3; // transwhite
-  int numLines           = lpub->ldrawFile.size(modelName) + colorLines;
-  int adjustedLineNumber = lineNumber + colorLines;
-  int instances          = 0;
-  QFileInfo info(subModel);
-  QString suffix = info.suffix().isEmpty() ? QString() : "." + info.suffix();
-  QString monoSubModel = "mono_" + info.completeBaseName() + "_" + monoColor[TransWhite] + suffix;
-  QStringList argv;
-  int i;
-  for (i = 0; i < numLines; i++) {
-    QString line = in.readLine(0);
-    split(line,argv);
-    if (i >= adjustedLineNumber) {
-      if (argv.size() == 15) {
-        bool mirrored = lpub->ldrawFile.mirrored(argv);
-        if (argv[0] == "1" &&
-            argv[14] == monoSubModel &&
-            mirrored == isMirrored) {
-          if (instances++ == instance) {
-            break;
-          }
-        }
-      }
-    }
-/* DEBUG - COMMENT TO ENABLE
-#ifdef QT_DEBUG_MODE
-    else
-    {
-      // get the last ROTSTEP...
-      if (argv.size() > 0 && argv[0] == "0") {
-        Where here(modelName,i);
-        Rc rc = meta.parse(line,here,false);
-        if (rc == RotStepRc) {
-
-          gui->messageSig(LOG_DEBUG,QString("Called out subModel %1 ROTSTEP %2")
-                          .arg(subModel)
-                          .arg(renderer->getRotstepMeta(meta.rotStep)));
-        }
-      }
-    }
-#endif
-//*/
-    csiParts << line;
-  }
-
-  /* we've reached the end of the model file */
-
-  if (i == numLines) {
-    return centerOffset;
-  }
-
-  /*
-   * Create a "blue" version of the called out assembly
-   */
-
-  QString fileName = QDir::currentPath() + "/" + Paths::tmpDir + "/" + argv[14]; // monoSubModel
-  fileName = makeMonoName(fileName,monoColor[Blue]);
-  QString tmodelName = info.fileName();
-  monoColorSubmodel(tmodelName,fileName,monoColor[Blue]);
-  info.setFile(fileName);
-  argv[1] = monoColorCode[Blue];
-  argv[14] = info.fileName();
-
-  /*
-   * Append blue submodel to csiParts
-   */
-
-  csiParts << argv.join(" ");
-
-  QString addLine;
-
-  if (isMirrored) {
-
-    SubmodelStack tos = meta.submodelStack[meta.submodelStack.size() - 1];
-
-    if (meta.submodelStack.size() > 1) {
-      tos = meta.submodelStack[meta.submodelStack.size() - 2];
-      Where here(tos.modelName, tos.lineNumber+1);
-      addLine = lpub->ldrawFile.readLine(here.modelName,here.lineNumber);
-    } else {
-      addLine = "1 0 0 0 0 1 0 0 0 1 0 0 0 1 " + modelName;
-    }
-  } else {
-    addLine = "1 0 0 0 0 1 0 0 0 1 0 0 0 1 " + modelName;
-  }
-
-  /*
-   * Rotate and render transwhite and blue image
-   */
-
-  bool ok[2];
-  QString pngName, ldrName, monoOutPngBaseName;
-#ifdef QT_DEBUG_MODE
-  monoOutPngBaseName = QString("mono_%1").arg(QFileInfo(subModel).completeBaseName());
-#else
-  monoOutPngBaseName = QString("mono");
-#endif
-  QStringList csiKeys, ldrNames;
   FloatPairMeta cameraAngles;
   cameraAngles.setValues(meta.LPub.assem.cameraAngles.value(0),
                          meta.LPub.assem.cameraAngles.value(1));
-  if (Render::useLDViewSCall()) {
-      csiKeys << "mono";
-      ldrNames << monoOutName;
-      ldrName = ldrNames.first();
-      pngName = QDir::currentPath() + "/" + Paths::assemDir + "/" + monoOutPngBaseName + ".png";
-      // RotateParts #2 - 8 parms
-      ok[0] = (renderer->rotateParts(addLine,meta.rotStep,csiParts,ldrName,modelName,cameraAngles,DT_DEFAULT,Options::MON) == 0);
-      ok[1] = (renderer->renderCsi(addLine,ldrNames,csiKeys,pngName,meta) == 0);
-  } else {
-      ok[0] = true;
-      pngName = QDir::currentPath() + "/" + Paths::tmpDir + "/" + monoOutPngBaseName + ".png";
-      if (Preferences::preferredRenderer == RENDERER_NATIVE) {
-         ldrName = QDir::currentPath() + "/" + Paths::tmpDir + "/csi.ldr";
-         // RotateParts #2 - 8 parms
-         ok[0] = (renderer->rotateParts(addLine,meta.rotStep,csiParts,ldrName,modelName,cameraAngles,DT_DEFAULT,Options::MON) == 0);
-      }
-      ok[1] = (renderer->renderCsi(addLine,csiParts,csiKeys,pngName,meta) == 0);
+
+  const QImage mask = SubmodelRender::mask(lpub->currentStep,addLine,csiParts,modelName,cameraAngles,meta,NTypeDefault);
+  if (mask.isNull()) {
+    emit gui->messageSig(LOG_ERROR,QString("Render mono image for pointer tip location failed."));
+    return centerOffset;
   }
-
-  if (ok[0] && ok[1]) {
-    QPixmap pixmap;
-
-    pixmap.load(pngName);
-
-    QImage color = pixmap.toImage();
-
-    QImage alpha = pixmap.toImage();
-
-    int width = color.width();
-    int height = color.height();
-    int left = 32000, top = -1, right = -1, bottom = -1;
-
-    for (int y = 0; y < height; y++) {
-      for (int x = 0; x < width; x++)  {
-        QColor a = alpha.pixel(x,y);
-
-        if (a.blue()) {
-          QColor c = color.pixel(x,y);
-
-          int red = c.red(), green = c.green(), blue = c.blue();
-
-          if (blue - (red + green)/2 > 64) {
-            if (top == -1) {
-              top = y;
-            }
-            if (left > x) {
-              left = x;
-            }
-            if (bottom < y) {
-              bottom = y;
-            }
-            if (right < x) {
-              right = x;
-            }
-          }
-        }
-      }
-    }
-
-    left = (right+left)/2;
-    top  = (top+bottom)/2;
-
-    if (left > width || top > height) {
-      left = width/2;
-      top  = height/2;
-    }
-/* DEBUG - COMMENT TO ENABLE
-#ifdef QT_DEBUG_MODE
-    emit gui->messageSig(LOG_DEBUG,QString("Called out submodel [%1] for parent model [%2] default pointer tip position:")
-                                           .arg(subModel)
-                                           .arg(modelName));
-    emit gui->messageSig(LOG_DEBUG,QString(" -top:    %1").arg(QString::number(top)));
-    emit gui->messageSig(LOG_DEBUG,QString(" -left:   %1").arg(QString::number(left)));
-    emit gui->messageSig(LOG_DEBUG,QString(" -bottom: %1").arg(QString::number(bottom)));
-    emit gui->messageSig(LOG_DEBUG,QString(" -right:  %1").arg(QString::number(right)));
-    emit gui->messageSig(LOG_DEBUG,QString(" -width:  %1").arg(QString::number(width)));
-    emit gui->messageSig(LOG_DEBUG,QString(" -height: %1").arg(QString::number(height)));
-    QPointF offset = QPointF(qreal(left)/width, qreal(top)/height);
-    emit gui->messageSig(LOG_DEBUG,QString(" -X (left[%1]/width[%2]): %3")
-                                                                   .arg(QString::number(left))
-                                                                   .arg(QString::number(width))
-                                                                   .arg(QString::number(offset.x(),'f',6)));
-
-    emit gui->messageSig(LOG_DEBUG,QString(" -Y (top[%1]/height[%2]): %3")
-                                                                   .arg(QString::number(top))
-                                                                   .arg(QString::number(height))
-                                                                   .arg(QString::number(offset.y(),'f',6)));
-    emit gui->messageSig(LOG_DEBUG,QString(" -Tip Point: (%1, %2)")
-                                                 .arg(QString::number(offset.x(),'f',6))
-                                                 .arg(QString::number(offset.y(),'f',6)));
-#endif
-//*/
-    return QPointF(qreal(left)/width, qreal(top)/height);
-  }
-  emit gui->messageSig(LOG_ERROR,QString("Render momo image for pointer tip location failed."));
-  return centerOffset;
+  return ImageOutline::visibleCenter(mask,centerOffset);
 }
 
 void MetaItem::changeRotation(

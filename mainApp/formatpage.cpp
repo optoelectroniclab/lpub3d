@@ -774,6 +774,7 @@ int Gui::addGraphicsPageItems(
                     step->csiItem->assign(&step->csiPlacement);
                     step->csiItem->boundingSize[XX] = step->csiItem->size[XX];
                     step->csiItem->boundingSize[YY] = step->csiItem->size[YY];
+                    step->addOutline(&page->meta);
 
                     // add the SM graphically to the scene
 

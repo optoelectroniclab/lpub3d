@@ -41,6 +41,8 @@
 #include <LDVQt/LDVWidget.h>
 
 #include "lpub.h"
+#include "pageoverview.h"
+#include "pagecount.h"
 #include "declarations.h"
 #include "editwindow.h"
 #include "parmswindow.h"
@@ -150,6 +152,7 @@ QString      Gui::curFile;                // the file name for MPD, or top level
 QString      Gui::curSubFile;             // whats being displayed in the edit window
 QString      Gui::saveFileName;           // user specified output file Name [commandline only]
 QString      Gui::pageRangeText;          // page range parameters
+bool     Gui::pagesReady = false;       // all pages are counted
 QList<Where> Gui::topOfPages;             // topOfStep list of modelName and lineNumber for each page
 QList<Where> Gui::parsedMessages;         // previously parsed messages within the current session
 QStringList  Gui::messageList;            // message list used when exporting or continuous processing
@@ -3590,7 +3593,7 @@ Gui::Gui()
                 editWindow,     SLOT(  updateDisabled(bool)));
     }
         
-    connect(&futureWatcher, &QFutureWatcher<int>::finished, this, &Gui::finishedCountingPages);
+    connect(PageCount::watcher(), &QFutureWatcher<int>::finished, this, &Gui::finishedCountingPages);
 
     // LPub - Object connection is Qt::AutoConnection so it will trigger without an active event loop
     connect(lpub,           SIGNAL( messageSig(LogType,const QString&,int)),
@@ -6193,13 +6196,15 @@ void Gui::createActions()
                                               "  picture next to where it is added in the build instructions.\n"));
         lpub->actions.insert(calloutNoPointAction->objectName(), Action(QStringLiteral("PageContext.Convert To Pointerless Callout"), calloutNoPointAction));
 
-        QAction *assembledAction = commonMenus.addAction(*contextMenu,QIcon(":/resources/addassembledimage.png"),tr("Add Assembled Image To Parent Page"));
-        assembledAction->setObjectName("assembledAction.1");
-        assembledAction->setStatusTip(QMessageBox::tr("A callout like image is added to the page where this submodel is added to the build instructions"));
-        assembledAction->setWhatsThis(tr("Add Assembled Image to Parent Page\n"
-                                         "  A callout like image is added to the page where this submodel\n"
-                                         "  is added in the build instructions.\n"));
-        lpub->actions.insert(assembledAction->objectName(), Action(QStringLiteral("PageContext.Add Assembled Image To Parent Page"), assembledAction));
+        QAction *gotoUsageAction = commonMenus.addAction(*contextMenu,QIcon(":/resources/addassembledimage.png"),tr("Go To Page Where Submodel Is Used"));
+        gotoUsageAction->setObjectName("gotoUsageAction.1");
+        gotoUsageAction->setStatusTip(tr("Go to the page that uses this submodel, its context menu sets how the submodel is shown"));
+        gotoUsageAction->setWhatsThis(tr("Go To Page Where Submodel Is Used\n"
+                                         "  Display the page with the step that uses this submodel.\n"
+                                         "  Its context menu sets how the submodel is shown there:\n"
+                                         "  with an outline, as an inset with an arrow or with its\n"
+                                         "  building steps in a callout.\n"));
+        lpub->actions.insert(gotoUsageAction->objectName(), Action(QStringLiteral("PageContext.Go To Page Where Submodel Is Used"), gotoUsageAction));
 
         QAction *ignoreAction = commonMenus.addAction(*contextMenu,QIcon(":/resources/ignoresubmodel.png"),tr("Ignore This Submodel"));
         ignoreAction->setObjectName("ignoreAction.1");
@@ -7549,6 +7554,24 @@ void Gui::createDockWindows()
     gui->getMenu("viewMenu")->addAction(gui->commandEditDockWindow->toggleViewAction());
 
     gui->connect(gui->commandEditDockWindow, SIGNAL (topLevelChanged(bool)), gui, SLOT (enableWindowFlags(bool)));
+
+    // page overview, opened from the View menu
+    gui->pageOverview = new PageOverview(gui);
+    gui->pageOverviewDockWindow = new QDockWidget(tr("Page Overview"), gui);
+    gui->pageOverviewDockWindow->setObjectName("PageOverviewDockWindow");
+    gui->pageOverviewDockWindow->setAllowedAreas(Qt::AllDockWidgetAreas);
+    gui->pageOverviewDockWindow->setWidget(gui->pageOverview);
+    gui->addDockWidget(Qt::LeftDockWidgetArea, gui->pageOverviewDockWindow);
+    gui->pageOverviewDockWindow->hide();
+    QAction *pageOverviewAct = gui->pageOverviewDockWindow->toggleViewAction();
+    pageOverviewAct->setObjectName("pageOverviewAct.1");
+    pageOverviewAct->setStatusTip(tr("Show all pages in a tree of models and submodels, move and merge pages"));
+    lpub->actions.insert(pageOverviewAct->objectName(), Action(QStringLiteral("View.Page Overview"), pageOverviewAct));
+    gui->getMenu("viewMenu")->addAction(pageOverviewAct);
+    if (QToolBar *toolBar = gui->toolbars.value("navigationToolBar"))
+        toolBar->addAction(pageOverviewAct);
+
+    gui->connect(gui->pageOverviewDockWindow, SIGNAL (topLevelChanged(bool)), gui, SLOT (enableWindowFlags(bool)));
 
     gui->create3DDockWindows();
 }

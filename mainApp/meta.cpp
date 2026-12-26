@@ -6095,7 +6095,7 @@ PliMeta::PliMeta() : BranchMeta()
   ldgliteParms.setValue("-l3");
   ldviewParms.setValue("");
   povrayParms.setValue("+A");       // Deprecated - using Quality Settings, v2.3.7
-  includeSubs.setValue(false);
+  includeSubs.setValue(true); // a submodel is a part of the step that uses it
   individualParts.setValue(false);
   subModelColor.setValue(DEFAULT_SUBMODEL_COLOR_01);
   subModelColor.setValue(DEFAULT_SUBMODEL_COLOR_02);
@@ -6385,6 +6385,9 @@ Rc CalloutBeginMeta::parse(QStringList &argv, int index,Where &here)
   } else if (argc == 1 && argv[index] == "ROTATED") {
     rc = CalloutBeginRc;
     mode = Rotated;
+  } else if (argc == 1 && argv[index] == "HIGHLIGHT") {
+    rc = CalloutBeginRc;
+    mode = Highlight;
   }
   if (rc != FailureRc) {
       _here[0] = here;
@@ -6401,18 +6404,20 @@ QString CalloutBeginMeta::format(bool local, bool global)
     foo = "ASSEMBLED";
   } else if (mode == Rotated) {
     foo = "ROTATED";
+  } else if (mode == Highlight) {
+    foo = "HIGHLIGHT";
   }
   return LeafMeta::format(local,global,foo);
 }
 
 void CalloutBeginMeta::doc(QStringList &out, QString preamble)
 {
-  out << preamble + " [( ASSEMBLED | ROTATED | WHOLE )]";
+  out << preamble + " [( ASSEMBLED | ROTATED | HIGHLIGHT )]";
 }
 
 void CalloutBeginMeta::metaKeywords(QStringList &out, QString preamble)
 {
-  out << preamble + " ASSEMBLED ROTATED WHOLE";
+  out << preamble + " ASSEMBLED ROTATED HIGHLIGHT";
 }
 
 CalloutMeta::CalloutMeta() : BranchMeta()
@@ -6925,6 +6930,22 @@ LPubMeta::LPubMeta() : BranchMeta()
   // stepNumber - default
 }
 
+SubmodelOutlineMeta::SubmodelOutlineMeta() : BranchMeta()
+{
+  color.setValue("#e3000b");
+  thickness.setRange(0.1f,10.0f);
+  thickness.setValue(0.7f);
+}
+
+void SubmodelOutlineMeta::init(BranchMeta *parent, QString name)
+{
+  AbstractMeta::init(parent, name);
+  color    .init(this,"COLOR");
+  thickness.init(this,"THICKNESS");
+}
+
+/* ------------------ */
+
 void LPubMeta::init(BranchMeta *parent, QString name)
 {
   AbstractMeta::init(parent, name);
@@ -6949,6 +6970,8 @@ void LPubMeta::init(BranchMeta *parent, QString name)
   resolution               .init(this,"RESOLUTION");
   insert                   .init(this,"INSERT");
   include                  .init(this,"INCLUDE", IncludeRc);
+  submodelPages            .init(this,"SUBMODEL_PAGES", SubmodelPagesRc);
+  submodelOutline          .init(this,"SUBMODEL_OUTLINE");
   nostep                   .init(this,"NOSTEP", NoStepRc);
   fadeSteps                .init(this,"FADE_STEPS");
   highlightStep            .init(this,"HIGHLIGHT_STEP");

@@ -2,6 +2,9 @@
 #include "application.h"
 #include "version.h"
 #include "lc_application.h"
+#ifdef GUITEST
+#include "guitestserver.h"
+#endif
 
 #if defined AUTO_RESTART && AUTO_RESTART == 1
 static int lpub3dMain(int &argc, char **argv)
@@ -24,6 +27,10 @@ int main(int argc, char** argv)
 #endif
 
 	Application app(argc, argv);
+
+#ifdef GUITEST
+	GuiTestServer::start();
+#endif
 
 	int rc = EXIT_SUCCESS;
 

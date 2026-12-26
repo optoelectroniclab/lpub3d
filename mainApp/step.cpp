@@ -44,6 +44,25 @@
 #include "paths.h"
 #include "ldrawfiles.h"
 #include "lc_application.h"
+#include "imageoutline.h"
+#include "submodelusage.h"
+#include "color.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QSet>
+
+// Outline on an assembly image. It does not get mouse events, they are for the image.
+class OutlineItem : public QGraphicsPixmapItem
+{
+public:
+  OutlineItem(const QPixmap &pixmap, QGraphicsItem *parent) : QGraphicsPixmapItem(pixmap, parent)
+  {
+    setAcceptedMouseButtons(Qt::NoButton);
+  }
+  QPainterPath shape() const override { return QPainterPath(); }
+  bool contains(const QPointF &) const override { return false; }
+};
 
 /*********************************************************************
  *
@@ -803,6 +822,95 @@ int Step::createCsi(
   }
 
   return rc;
+}
+
+/*
+ * Submodels can be outlined in the assembly image of the step that uses them (CALLOUT BEGIN HIGHLIGHT).
+ * To find their visible area, the image is rendered again with the same camera, with the submodels in blue
+ * and all other parts in white.
+ */
+
+void Step::createOutlineMask(
+    QString      const &addLine,
+    QStringList  const &csiParts,
+    QStringList  const &outlineParts,
+    Meta               &_meta)
+{
+  outlineMask = QImage();
+
+  if (outlineParts.isEmpty() || Gui::exportingObjects() || Gui::m_partListCSIFile)
+    return;
+
+  QCryptographicHash hash(QCryptographicHash::Sha1);
+  QSet<QString> written;
+  QStringList remaining = outlineParts;
+  QStringList parts;
+  for (const QString &line : csiParts) {
+    // "mono_" files are included by the renderers
+    const bool outlined = remaining.removeOne(line);
+    parts << SubmodelRender::colouredLine(line, outlined ? ImageOutline::HighlightedColour : ImageOutline::OtherColour,
+                          outlined ? "mono_in_" : "mono_out_", hash, written);
+  }
+  hash.addData(parts.join('\n').toUtf8());
+  hash.addData(QFileInfo(pngName).lastModified().toString(Qt::ISODateWithMs).toUtf8()); // camera settings
+
+  // the image is kept until the assembly image changes
+  const QString key(hash.result().toHex());
+  const QString maskName = QString("%1/%2/%3_outline.png")
+      .arg(QDir::currentPath(), Paths::assemDir, QFileInfo(pngName).completeBaseName());
+  const QImage saved(maskName);
+  if (! saved.isNull() && saved.text("Key") == key) {
+    outlineMask = saved;
+    return;
+  }
+
+  // same camera settings as the assembly image, but nothing that changes colours
+  Meta meta = _meta;
+  meta.rotStep                   = rotStepMeta;
+  meta.LPub.assem.cameraAngles   = csiStepMeta.cameraAngles;
+  meta.LPub.assem.cameraDistance = csiStepMeta.cameraDistance;
+  meta.LPub.assem.modelScale     = csiStepMeta.modelScale;
+  meta.LPub.assem.cameraFoV      = csiStepMeta.cameraFoV;
+  meta.LPub.assem.isOrtho        = csiStepMeta.isOrtho;
+  meta.LPub.assem.imageSize      = csiStepMeta.imageSize;
+  meta.LPub.assem.target         = csiStepMeta.target;
+  meta.LPub.assem.ldviewParms    = Render::getRenderer() == RENDERER_LDGLITE ? ldgliteParms : ldviewParms;
+  if (Preferences::preferredRenderer == RENDERER_POVRAY)
+    meta.LPub.assem.povrayParms  = povrayParms;
+
+  FloatPairMeta cameraAngles;
+  if (csiStepMeta.cameraAngles.customViewpoint() || rotStepMeta.value().type.toUpper() != QLatin1String("ABS"))
+    cameraAngles.setValues(csiStepMeta.cameraAngles.value(0),csiStepMeta.cameraAngles.value(1));
+
+  outlineMask = SubmodelRender::mask(this,addLine,parts,top.modelName,cameraAngles,meta,
+                                     calledOut ? NTypeCalledOut : multiStep ? NTypeMultiStep : NTypeDefault);
+  if (outlineMask.isNull()) {
+    emit gui->messageSig(LOG_ERROR,QObject::tr("Cannot render the outline of the submodels in %1.").arg(top.modelName));
+    return;
+  }
+  outlineMask.setText("Key",key);
+  outlineMask.save(maskName);
+}
+
+/* Add the outline of the submodels to the assembly image */
+
+void Step::addOutline(Meta *meta)
+{
+  if (! outlineMask.isNull() && ! csiPixmap.isNull()) {
+      const float dpi  = resolutionType() == DPI ? resolution() : resolution()*2.54f;
+      QImage mask      = outlineMask;
+      if (mask.size() != csiPixmap.size())
+          mask = mask.scaled(csiPixmap.size());
+      QPoint offset;
+      const QImage image = ImageOutline::outline(mask,
+                                                 LDrawColor::color(meta->LPub.submodelOutline.color.value()),
+                                                 qreal(meta->LPub.submodelOutline.thickness.value()*dpi/25.4f),
+                                                 offset);
+      if (! image.isNull()) {
+          OutlineItem *outline = new OutlineItem(QPixmap::fromImage(image),csiItem);
+          outline->setPos(offset);
+      }
+  }
 }
 
 /*
@@ -3041,6 +3149,8 @@ void Step::addGraphicsItems(
   csiItem->setPos(offsetX + csiItem->loc[XX],
                   offsetY + csiItem->loc[YY]);
   csiItem->setFlag(QGraphicsItem::ItemIsMovable,movable);
+
+  addOutline(meta);
 
   // CSI annotations
   if (csiItem->assem->annotation.display.value() &&

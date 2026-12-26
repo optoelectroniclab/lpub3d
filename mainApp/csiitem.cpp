@@ -43,6 +43,7 @@
 #include "pointer.h"
 #include "paths.h"
 #include "editwindow.h"
+#include "submodelusage.h"
 
 #include "lc_viewwidget.h"
 #include "lc_previewwidget.h"
@@ -466,8 +467,7 @@ private:
 CsiRotateView *CsiRotateView::active = nullptr;
 
 /*
- * True for the image added with 'Add Assembled Image To Parent Page' (CALLOUT
- * BEGIN ASSEMBLED or ROTATED). Its step belongs to a generated model, so its
+ * True for the inset image of a submodel (CALLOUT BEGIN ASSEMBLED or ROTATED). Its step belongs to a generated model, so its
  * settings are stored in the parent model, between CALLOUT BEGIN and END.
  */
 bool CsiItem::isAssembledImage()
@@ -723,6 +723,13 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
         }
     }
 
+    // how the submodels in this step are shown
+    if (isAssembledImage())
+        SubmodelUsages::addToMenu(menu,callout->topOfCallout().modelName,
+                                  callout->topOfCallout().lineNumber,callout->bottomOfCallout().lineNumber);
+    else if (fullContextMenu)
+        SubmodelUsages::addToMenu(menu,topOfStep.modelName,topOfStep.lineNumber,bottomOfStep.lineNumber);
+
     QAction *removeAssembledAction     = nullptr;
     if (isAssembledImage()) {
         removeAssembledAction          = commonMenus.addAction(menu,QIcon(":/resources/remove.png"),tr("Remove Assembled Image"));
@@ -901,7 +908,7 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
     QAction *selectedAction            = menu.exec(event->screenPos());
 
-    if ( ! selectedAction ) {
+    if ( ! selectedAction || SubmodelUsages::trigger(selectedAction) ) {
         return;
     }
 

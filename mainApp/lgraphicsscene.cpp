@@ -20,6 +20,7 @@
 #include <QGraphicsSceneMouseEvent>
 #include "lgraphicsscene.h"
 #include "lpub_preferences.h"
+#include "positionlock.h"
 
 LGraphicsScene::LGraphicsScene(QObject *parent)
   : QGraphicsScene(parent),
@@ -378,7 +379,13 @@ void LGraphicsScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
     }
     mValidItem = false;
     mMouseUpPos = event->scenePos();
-    QGraphicsScene::mouseReleaseEvent(event);
+    const auto release = [this, event]() { QGraphicsScene::mouseReleaseEvent(event); };
+    const bool dragged = event->button() == Qt::LeftButton &&
+                         event->scenePos() != event->buttonDownScenePos(Qt::LeftButton);
+    if (dragged && event->modifiers().testFlag(Qt::ControlModifier))
+        PositionLock::dragWithoutOthers(this, mouseGrabberItem(), release);
+    else
+        release();
 }
 
 void LGraphicsScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
@@ -388,6 +395,9 @@ void LGraphicsScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
             updateGuidePos();
         }
     }
+    // Ctrl + drag moves only this object. Qt would not select it with Ctrl, only selected objects are moved.
+    if (event->button() == Qt::LeftButton)
+        event->setModifiers(event->modifiers() & ~Qt::KeyboardModifiers(Qt::ControlModifier));
     QGraphicsScene::mousePressEvent(event);
 }
 

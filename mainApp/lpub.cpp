@@ -409,6 +409,14 @@ void Gui::updateClipboard()
 }
 #endif
 
+void Gui::displayPageInMacro()
+{
+  const int nesting = gui->macroNesting;
+  gui->macroNesting = 0;
+  displayPage();
+  gui->macroNesting = nesting;
+}
+
 void Gui::displayPage()
 {
   if (gui->macroNesting == 0) {

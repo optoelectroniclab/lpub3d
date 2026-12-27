@@ -84,6 +84,7 @@ void RotateIconItem::setAttributes(
   setParentItem(parent);
   setPixmap(*pixmap);
   setTransformationMode(Qt::SmoothTransformation);
+  setShapeMode(QGraphicsPixmapItem::BoundingRectShape); // the background can be transparent
   setFlag(QGraphicsItem::ItemIsMovable,true);
   setFlag(QGraphicsItem::ItemIsSelectable,true);
   setFlag(QGraphicsItem::ItemIsFocusable, true);

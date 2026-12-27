@@ -304,9 +304,10 @@ QString GuiTestServer::execute(const QStringList &request)
         if (!widget || request.size() < 6)
             return "error: no widget";
         const QPoint from(request[2].toInt(), request[3].toInt()), to(request[4].toInt(), request[5].toInt());
-        const auto post = [widget](QEvent::Type type, const QPoint &position, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        const Qt::KeyboardModifiers modifiers = request.value(6) == "ctrl" ? Qt::ControlModifier : Qt::NoModifier;
+        const auto post = [widget, modifiers](QEvent::Type type, const QPoint &position, Qt::MouseButton button, Qt::MouseButtons buttons) {
             QCoreApplication::postEvent(widget, new QMouseEvent(type, position, widget->mapToGlobal(position),
-                                                                button, buttons, Qt::NoModifier));
+                                                                button, buttons, modifiers));
         };
         post(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
         const int steps = from == to ? 0 : 10;

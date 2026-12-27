@@ -14,10 +14,15 @@
  * its PLACEMENT command) stays at this position of the page. Objects that are
  * placed relative to it follow, all others are placed as if it was not locked.
  *
+ * To keep the other objects at their positions only once, an object is dragged
+ * with the Ctrl key. The offsets of the others are then corrected, nothing is locked.
+ *
  ***************************************************************************/
 
 #ifndef POSITIONLOCK_H
 #define POSITIONLOCK_H
+
+#include <functional>
 
 class Placement;
 class QAction;
@@ -36,6 +41,12 @@ namespace PositionLock
 
     /* Move a single object if its position is locked. x and y are the origin of its location. */
     void apply(Placement *placement, int x, int y);
+
+    /*
+     * Call release, which ends dragging the item with the mouse and stores its new position, and
+     * change the offsets of the other objects so that they stay where they are. This is one undo step.
+     */
+    void dragWithoutOthers(QGraphicsScene *scene, QGraphicsItem *item, const std::function<void()> &release);
 
     /* locked objects of the page can not be dragged or resized with the mouse */
     void updateItems(QGraphicsScene *scene);

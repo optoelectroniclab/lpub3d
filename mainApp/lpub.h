@@ -554,6 +554,8 @@ public:
   static bool processPageRange(const QString &range);
 
   static void displayPage();
+  /* show the changes of a macro that is not finished, to correct the result in the same undo step */
+  static void displayPageInMacro();
 
   /* image of the displayed page that fits in the given size */
   QImage displayedPageImage(const QSize &size);

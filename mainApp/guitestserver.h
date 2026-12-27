@@ -23,7 +23,7 @@
  *   post    <object> <method> <args...> same, but does not wait (methods that open a dialog)
  *   trigger <action>                    trigger an action, does not wait
  *   context <widget> <x> <y>            open the context menu at this position, does not wait
- *   drag    <widget> <x> <y> <x2> <y2>  drag with the left mouse button, without using the real mouse
+ *   drag    <widget> <x> <y> <x2> <y2>  drag with the left mouse button, not the real mouse, a last argument "ctrl" holds Ctrl
  *   items   <graphics view>             tool tip and rectangle of the visible graphics items
  *   menu                                items of the open menu, checked ones have a *
  *   select  <item> <sub item> ...       select an item of the open menu

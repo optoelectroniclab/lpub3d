@@ -475,6 +475,10 @@ QString lcApplication::GetTabLayoutKey() const
 	return QString();
 }
 
+/*** LPub3D Mod - keep the project shown in the views while images are rendered ***/
+static Project* gViewProject = nullptr;
+/*** LPub3D Mod end ***/
+
 void lcApplication::SetProject(Project* Project)
 {
 	SaveTabLayout();
@@ -489,8 +493,24 @@ void lcApplication::SetProject(Project* Project)
 			gMainWindow->GetPreviewWidget()->ClearPreview();
 	}
 
-	delete mProject;
+/*** LPub3D Mod - keep the project shown in the views while images are rendered ***/
+	// The views are not changed when an image is rendered. They can be painted before the next project
+	// is shown, so their project is deleted when the model tabs are removed.
+	if (gMainWindow && Project->IsRenderImage() && mProject && !mProject->IsRenderImage())
+	{
+		delete gViewProject;
+		gViewProject = mProject;
+	}
+	else
+		delete mProject;
 	mProject = Project;
+
+	if (!Project->IsRenderImage())
+	{
+		delete gViewProject;
+		gViewProject = nullptr;
+	}
+/*** LPub3D Mod end ***/
 
 	Project->SetActiveModel(0, true);
 	lcGetPiecesLibrary()->RemoveTemporaryPieces();
@@ -1573,6 +1593,11 @@ void lcApplication::Shutdown()
 {
 	delete gMainWindow;
 	gMainWindow = nullptr;
+
+/*** LPub3D Mod - keep the project shown in the views while images are rendered ***/
+	delete gViewProject;
+	gViewProject = nullptr;
+/*** LPub3D Mod end ***/
 
 	delete mProject;
 	mProject = nullptr;

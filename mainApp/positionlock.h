@@ -28,6 +28,7 @@ class Placement;
 class QAction;
 class QGraphicsItem;
 class QGraphicsScene;
+class QPointF;
 class QMenu;
 class Step;
 
@@ -47,6 +48,9 @@ namespace PositionLock
      * change the offsets of the other objects so that they stay where they are. This is one undo step.
      */
     void dragWithoutOthers(QGraphicsScene *scene, QGraphicsItem *item, const std::function<void()> &release);
+
+    /* change the offset of an object so that it moves by this many pixels, only for this step */
+    void move(QGraphicsItem *item, const QPointF &distance);
 
     /* locked objects of the page can not be dragged or resized with the mouse */
     void updateItems(QGraphicsScene *scene);

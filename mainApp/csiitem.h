@@ -88,12 +88,16 @@ public:
   void whichGrabber(int which) override;
   void resize(QPointF) override;
 
+  // store new camera angles for this image only
+  void storeCameraAngles(CameraAnglesMeta cameraAngles);
+
 protected:
   void previewCsi(bool useDockable = false);
   QString writePreviewCsiFile(const QString &stepKey);
   void startRotateView();
   bool isAssembledImage();
   void keyPressEvent(QKeyEvent *event) override;
+  QVariant itemChange(GraphicsItemChange change, const QVariant &value) override;
 
 private:
   void updatePointers(QPoint delta);

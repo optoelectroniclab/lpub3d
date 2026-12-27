@@ -32,12 +32,13 @@
 #include "placement.h"
 #include "metaitem.h"
 #include "ranges.h"
+#include "resize.h"
 #include "where.h"
 
 class Page;
 class Steps;
 
-class MultiStepRangesBackgroundItem : public QGraphicsRectItem, public MetaItem
+class MultiStepRangesBackgroundItem : public QGraphicsRectItem, public MetaItem, public AbstractResize
 {
   Steps  *page;
   Meta   *meta;
@@ -54,7 +55,18 @@ public:
   {
     return page;
   }
+
+  // resize with grabbers in the corners, shown when the group or one of its assemblies is selected
+  void placeGrabbers() override;
+  void whichGrabber(int which) override;
+  void resize(QPointF grabbed) override;
+  void change() override;
+  QGraphicsItem *myParentItem() override
+  {
+    return parentItem();
+  }
 protected:
+  QVariant itemChange(GraphicsItemChange change, const QVariant &value) override;
   virtual void mousePressEvent(QGraphicsSceneMouseEvent *event);
   virtual void mouseMoveEvent( QGraphicsSceneMouseEvent *event);
   virtual void mouseReleaseEvent(QGraphicsSceneMouseEvent *event);
@@ -63,6 +75,10 @@ protected:
   virtual void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget);
   bool isHovered;
   bool mouseIsDown;
+private:
+  Grabber *grabbers[4] = { nullptr, nullptr, nullptr, nullptr };
+  QPointF  resizeAnchor;      // fixed corner while resizing, parent coordinates
+  qreal    resizeScale = 1.0;
 };
 
 class Range;

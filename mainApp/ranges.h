@@ -111,6 +111,9 @@ class Steps : public Placement {
     void  setTopOfSteps(const Where &tos);
     void  setBottomOfSteps(const Where &bos);
     AbstractStepsElement *nextRange(const AbstractStepsElement *me);
+
+    // the part of the size that changes with the scale of the images. pliPart: how much of the parts list, 0 to 1
+    QSizeF scalableSize(qreal pliPart);
 };
 
 class PageAttributePixmapItem;

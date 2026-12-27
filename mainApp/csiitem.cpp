@@ -45,6 +45,9 @@
 #include "editwindow.h"
 #include "submodelusage.h"
 #include "positionlock.h"
+#include "pairdialog.h"
+#include "ranges_item.h"
+#include "stepcamera.h"
 
 #include "lc_viewwidget.h"
 #include "lc_previewwidget.h"
@@ -363,6 +366,21 @@ public:
         connect(mView->verticalScrollBar(),   &QScrollBar::valueChanged, this, [this] { finishLater(true); });
     }
 
+    static void store(const Where &topOfStep, const Where &bottomOfStep, CameraAnglesMeta &cameraAngles, bool assembledImage)
+    {
+        const Where here = cameraAngles.here();
+        const bool metaInRange = here.modelName == topOfStep.modelName &&
+                                 here.lineNumber >= topOfStep.lineNumber &&
+                                 here.lineNumber <= bottomOfStep.lineNumber;
+        if (assembledImage && !metaInRange) {
+            // directly after CALLOUT BEGIN: the meta must precede the submodel line
+            lpub->mi.appendMeta(topOfStep, cameraAngles.format(true/*local*/, false/*global*/));
+        } else {
+            lpub->mi.setMetaTopOf(topOfStep, bottomOfStep, &cameraAngles,
+                                  1/*append*/, true/*local*/, false/*askLocal*/);
+        }
+    }
+
     ~CsiRotateView() override
     {
         qApp->removeEventFilter(this);
@@ -437,17 +455,10 @@ private:
             data.angles[0]       = float(qRound(latitude));
             data.angles[1]       = float(qRound(longitude));
             mCameraAngles.setValue(data);
-            const Where here = mCameraAngles.here();
-            const bool metaInRange = here.modelName == mTopOfStep.modelName &&
-                                     here.lineNumber >= mTopOfStep.lineNumber &&
-                                     here.lineNumber <= mBottomOfStep.lineNumber;
-            if (mAssembledImage && !metaInRange) {
-                // directly after CALLOUT BEGIN: the meta must precede the submodel line
-                lpub->mi.appendMeta(mTopOfStep, mCameraAngles.format(true/*local*/, false/*global*/));
-            } else {
-                lpub->mi.setMetaTopOf(mTopOfStep, mBottomOfStep, &mCameraAngles,
-                                      1/*append*/, true/*local*/, false/*askLocal*/);
-            }
+            if (Step *step = StepCamera::groupStep(mTopOfStep))
+                StepCamera::setGroupStep(step, data);
+            else
+                store(mTopOfStep, mBottomOfStep, mCameraAngles, mAssembledImage);
         }
 
         deleteLater();
@@ -466,6 +477,14 @@ private:
 };
 
 CsiRotateView *CsiRotateView::active = nullptr;
+
+void CsiItem::storeCameraAngles(CameraAnglesMeta cameraAngles)
+{
+    const bool assembledImage = isAssembledImage();
+    CsiRotateView::store(assembledImage ? step->callout()->topOfCallout()    : step->topOfStep(),
+                         assembledImage ? step->callout()->bottomOfCallout() : step->bottomOfStep(),
+                         cameraAngles, assembledImage);
+}
 
 /*
  * True for the inset image of a submodel (CALLOUT BEGIN ASSEMBLED or ROTATED). Its step belongs to a generated model, so its
@@ -739,6 +758,7 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
     QAction *cameraAnglesAction        = lpub->getAct("cameraAnglesAction.1");
     commonMenus.addAction(cameraAnglesAction,menu,name);
+    StepCamera::addToMenu(menu,this);
 
     QAction *cameraFoVAction           = lpub->getAct("cameraFoVAction.1");
     commonMenus.addAction(cameraFoVAction,menu,name);
@@ -911,7 +931,8 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
     QAction *selectedAction            = menu.exec(event->screenPos());
 
-    if ( ! selectedAction || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction) ) {
+    if ( ! selectedAction || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction) ||
+         StepCamera::trigger(selectedAction,this) ) {
         return;
     }
 
@@ -951,11 +972,17 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
                         &step->csiStepMeta.cameraZFar,
                         1,allowLocal);
     } else if (selectedAction == cameraAnglesAction) {
-          changeCameraAngles(tr("%1 Camera Angles").arg(name),
-                            topOfStep,
-                            bottomOfStep,
-                            &step->csiStepMeta.cameraAngles,
-                           1,allowLocal);
+        if (StepCamera::groupSteps().contains(step)) {
+            CameraAnglesData data = step->csiStepMeta.cameraAngles.value();
+            if (CameraAnglesDialog::getCameraAngles(tr("%1 Camera Angles").arg(name), data, gui))
+                StepCamera::setGroupStep(step, data);
+        } else {
+            changeCameraAngles(tr("%1 Camera Angles").arg(name),
+                               topOfStep,
+                               bottomOfStep,
+                               &step->csiStepMeta.cameraAngles,
+                               1,allowLocal);
+        }
     } else if (selectedAction == movePrevAction) {
 
         addToPrev(parentRelativeType,topOfStep);
@@ -1282,6 +1309,15 @@ void CsiItem::placeGrabbers()
     grabbersVisible = isSelected();
 }
 
+QVariant CsiItem::itemChange(GraphicsItemChange change, const QVariant &value)
+{
+    // the size of a step group can be changed when one of its assemblies is selected
+    if (change == ItemSelectedHasChanged)
+        if (MultiStepRangesBackgroundItem *group = dynamic_cast<MultiStepRangesBackgroundItem *>(parentItem()))
+            group->placeGrabbers();
+    return ResizePixmapItem::itemChange(change, value);
+}
+
 void CsiItem::whichGrabber(int which)
 {
     selectedGrabber = which;
@@ -1374,12 +1410,18 @@ void CsiItem::change()
     updatePointers(QPoint(int(pos().x() - position.x()),
                           int(pos().y() - position.y())));
 
-    changePlacementOffset(step->topOfStep(),&step->csiPlacement.placement,CsiType);
+    // a line that is added must not move the line of the other change
+    const bool newPlacementLine = step->csiPlacement.placement.here().modelName == "undefined";
+    if (!newPlacementLine)
+        changePlacementOffset(step->topOfStep(),&step->csiPlacement.placement,CsiType);
 
     // new size: model scale of this step
     FloatMeta scaleMeta = step->csiStepMeta.modelScale;
     scaleMeta.setValue(float(qreal(scaleMeta.value()) * scale));
     setMetaTopOf(step->topOfStep(),step->bottomOfStep(),&scaleMeta,1/*append*/,true/*local*/,false/*askLocal*/);
+
+    if (newPlacementLine)
+        changePlacementOffset(step->topOfStep(),&step->csiPlacement.placement,CsiType);
 
     endMacro();
 }

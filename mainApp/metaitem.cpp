@@ -1558,6 +1558,22 @@ void MetaItem::setMetaTopOf(
 
 }
 
+void MetaItem::setMetaOfStep(
+  const Where &topOf,
+  const Where &bottomOf,
+  LeafMeta    *meta)
+{
+  const Where here   = meta->here();
+  const bool inRange = here.modelName == topOf.modelName &&
+                       here.lineNumber >= topOf.lineNumber && here.lineNumber <= bottomOf.lineNumber;
+  if (inRange && meta->pushed)
+    replaceMeta(here,meta->format(true,false));
+  else if (inRange) // this line is also for the following steps
+    appendMeta(here,meta->format(true,false));
+  else
+    setMetaTopOf(topOf,bottomOf,meta,1,true,false);
+}
+
 void MetaItem::setMetaBottomOf(
   const Where &topOf,
   const Where &bottomOf,
@@ -4089,6 +4105,13 @@ Rc MetaItem::scanBackward(
         continue;
 
     if (isHeader(line)) {
+      // lines like !LICENSE and !HISTORY can also be at the end of a model
+      static const QRegularExpression contentRx("^\\s*(?:[1-5]\\s|0\\s+(?:STEP|ROTSTEP)\\b)");
+      bool header = true;
+      for (int i = here.lineNumber - 1; i >= 0 && header; i--)
+        header = !lpub->ldrawFile.readLine(here.modelName,i).contains(contentRx);
+      if (!header)
+        continue;
       scanPastGlobal(here);
       return EndOfFileRc;
     }

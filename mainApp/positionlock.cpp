@@ -388,6 +388,18 @@ void PositionLock::dragWithoutOthers(QGraphicsScene *scene, QGraphicsItem *item,
     gui->endMacro();
 }
 
+void PositionLock::move(QGraphicsItem *item, const QPointF &distance)
+{
+    Target target;
+    if (!findTarget(item, target) || target.relativeSize.isEmpty())
+        return;
+    PlacementData data = target.placement.value();
+    data.offsets[XX] += float(distance.x() / target.relativeSize.width());
+    data.offsets[YY] += float(distance.y() / target.relativeSize.height());
+    target.placement.setValue(data);
+    store(target);
+}
+
 void PositionLock::updateItems(QGraphicsScene *scene)
 {
     menuScene = nullptr;

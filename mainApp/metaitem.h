@@ -363,6 +363,11 @@ public:
                         bool  askLocal = true,
                         bool  global = false);
 
+  // set a LOCAL meta: only this step is changed
+  void setMetaOfStep(   const Where &topOf,
+                        const Where &bottomOf,
+                        LeafMeta *);
+
   void setMetaBottomOf( const Where &,
                         const Where &,
                         LeafMeta *,

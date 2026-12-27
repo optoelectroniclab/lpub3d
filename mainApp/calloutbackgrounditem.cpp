@@ -450,40 +450,6 @@ void CalloutBackgroundItem::resize(QPointF grabbed)
   placeGrabbers();
 }
 
-/* the part of the size that changes with the scale of the images; borders, margins and texts do not */
-QSizeF CalloutBackgroundItem::scalableSize() const
-{
-  // steps are stacked along one axis, columns or rows of steps along the other
-  const int along  = callout->allocType() == Vertical ? YY : XX;
-  const int across = along == YY ? XX : YY;
-  qreal size[2] = { 0, 0 };
-  for (AbstractStepsElement *element : callout->list) {
-    Range *range = dynamic_cast<Range *>(element);
-    if (!range)
-      continue;
-    qreal rangeSize[2] = { 0, 0 };
-    for (AbstractRangeElement *rangeElement : range->list) {
-      Step *step = dynamic_cast<Step *>(rangeElement);
-      if (!step)
-        continue;
-      qreal stepSize[2] = { qreal(step->csiPlacement.size[XX]), qreal(step->csiPlacement.size[YY]) };
-      if (step->pli.tsize()) {
-        // the parts list is next to the assembly along one axis; its texts and borders are not scaled
-        const PlacementEnc where = step->pli.placement.value().placement;
-        const int  axis  = where == Left || where == Right ? XX : YY;
-        const qreal part = 0.7;
-        stepSize[axis] += step->pli.size[axis] * part;
-        stepSize[1-axis] = qMax(stepSize[1-axis], step->pli.size[1-axis] * part);
-      }
-      rangeSize[along] += stepSize[along];
-      rangeSize[across] = qMax(rangeSize[across],stepSize[across]);
-    }
-    size[along]   = qMax(size[along],rangeSize[along]);
-    size[across] += rangeSize[across];
-  }
-  return QSizeF(size[XX],size[YY]);
-}
-
 void CalloutBackgroundItem::change()
 {
   if (!sizeChanged)
@@ -491,7 +457,7 @@ void CalloutBackgroundItem::change()
   sizeChanged = false;
 
   // scale of the images that makes the callout fit into the new rectangle
-  const QSizeF scalable = scalableSize();
+  const QSizeF scalable = callout->scalableSize(0.7); // texts and borders of the parts list are not scaled
   qreal scale = 1.0;
   if (scalable.width() > 0 && scalable.height() > 0)
     scale = 1.0 + qMin(resizeBaseSize.width()  * (resizeScale - 1.0) / scalable.width(),

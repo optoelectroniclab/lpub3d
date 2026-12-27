@@ -130,6 +130,39 @@ AbstractStepsElement *Steps::nextRange(
 }
   
 
+/* the part of the size that changes with the scale of the images; borders, margins and texts do not */
+QSizeF Steps::scalableSize(qreal pliPart)
+{
+  // steps are stacked along one axis, columns or rows of steps along the other
+  const int along  = allocType() == Vertical ? YY : XX;
+  const int across = along == YY ? XX : YY;
+  qreal size[2] = { 0, 0 };
+  for (AbstractStepsElement *element : list) {
+    Range *range = dynamic_cast<Range *>(element);
+    if (!range)
+      continue;
+    qreal rangeSize[2] = { 0, 0 };
+    for (AbstractRangeElement *rangeElement : range->list) {
+      Step *step = dynamic_cast<Step *>(rangeElement);
+      if (!step)
+        continue;
+      qreal stepSize[2] = { qreal(step->csiPlacement.size[XX]), qreal(step->csiPlacement.size[YY]) };
+      if (step->pli.tsize()) {
+        // the parts list is next to the assembly along one axis
+        const PlacementEnc where = step->pli.placement.value().placement;
+        const int  axis  = where == Left || where == Right ? XX : YY;
+        stepSize[axis] += step->pli.size[axis] * pliPart;
+        stepSize[1-axis] = qMax(stepSize[1-axis], step->pli.size[1-axis] * pliPart);
+      }
+      rangeSize[along] += stepSize[along];
+      rangeSize[across] = qMax(rangeSize[across],stepSize[across]);
+    }
+    size[along]   = qMax(size[along],rangeSize[along]);
+    size[across] += rangeSize[across];
+  }
+  return QSizeF(size[XX],size[YY]);
+}
+
 const Where &Steps::topOfSteps()
 {
   if (list.size() == 0) {

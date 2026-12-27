@@ -1,0 +1,60 @@
+/****************************************************************************
+**
+** This file may be used under the terms of the GNU General Public
+** License version 2.0 as published by the Free Software Foundation
+** and appearing in the file LICENSE.GPL included in the packaging of
+** this file.
+**
+****************************************************************************/
+
+/****************************************************************************
+ *
+ * Camera angles of the assembly images: copy and paste them, and change them
+ * for all steps of a step group.
+ *
+ ***************************************************************************/
+
+#ifndef STEPCAMERA_H
+#define STEPCAMERA_H
+
+#include <QList>
+
+#include "metatypes.h"
+#include "where.h"
+
+class CsiItem;
+class QAction;
+class QMenu;
+class Step;
+
+namespace StepCamera
+{
+    enum Scope { Cancelled, OnlyThisStep, AllSteps };
+
+    /* the steps of the step group on the page, from first to last. Empty if there is no step group. */
+    QList<Step *> groupSteps();
+
+    /* the step of the step group that starts at this line, or nullptr */
+    Step *groupStep(const Where &topOfStep);
+
+    /* ask if the angles are also for the other steps of the group. Does not ask if there is nothing to choose. */
+    Scope askScope(Step *step, const CameraAnglesData &data);
+
+    /*
+     * Set the angles of the steps of the group before or after a step. Lines are added, so when the
+     * step itself is changed too: first the steps after it, then the step, then the steps before it.
+     */
+    void setStepsAfter(Step *step, const CameraAnglesData &data);
+    void setStepsBefore(Step *step, const CameraAnglesData &data);
+
+    /* set the angles of a step of a step group, and of the other steps if the user wants that */
+    void setGroupStep(Step *step, const CameraAnglesData &data);
+
+    /* add the actions to copy and paste the angles to the menu of an assembly */
+    void addToMenu(QMenu &menu, CsiItem *item);
+
+    /* returns true if the action was created by addToMenu, and performs it */
+    bool trigger(QAction *action, CsiItem *item);
+}
+
+#endif // STEPCAMERA_H

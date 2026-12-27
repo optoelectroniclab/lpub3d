@@ -28,6 +28,7 @@
 #include "lpub_preferences.h"
 #include "messageboxresizable.h"
 #include "step.h"
+#include "stepcamera.h"
 #include "metagui.h"
 #include "paths.h"
 #include "lpub_qtcompat.h"
@@ -1906,7 +1907,24 @@ void Gui::applyCameraSettings()
         }
         bool applyDistance = applyAngles && notEqual(qRound(Distance), cameraMeta.cameraDistance.value());
 
+        CameraAnglesData groupAngles;
+        StepCamera::Scope scope = StepCamera::OnlyThisStep;
+        // this step can get a camera position instead, the other steps of the group get the angles
+        Camera->GetAngles(groupAngles.angles[0], groupAngles.angles[1], Distance);
+        groupAngles.angles[0] = float(qRound(groupAngles.angles[0]));
+        groupAngles.angles[1] = float(qRound(groupAngles.angles[1]));
+        if (it != PLI && it != SMI &&
+            (notEqual(groupAngles.angles[0], qRound(cameraMeta.cameraAngles.value(0))) ||
+             notEqual(groupAngles.angles[1], qRound(cameraMeta.cameraAngles.value(1))))) {
+            scope = StepCamera::askScope(currentStep, groupAngles);
+            if (scope == StepCamera::Cancelled)
+                return;
+        }
+
         beginMacro(QLatin1String("CameraSettings"));
+
+        if (scope == StepCamera::AllSteps)
+            StepCamera::setStepsAfter(currentStep, groupAngles);
 
         // execute first in last out
 
@@ -2025,6 +2043,9 @@ void Gui::applyCameraSettings()
 
         if (clearStepCache && QFileInfo::exists(imageFileName))
             clearStepCSICache(imageFileName);
+
+        if (scope == StepCamera::AllSteps)
+            StepCamera::setStepsBefore(currentStep, groupAngles);
 
         endMacro();
     }

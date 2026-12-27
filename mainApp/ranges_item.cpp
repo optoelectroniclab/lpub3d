@@ -25,6 +25,8 @@
 #include "commonmenus.h"
 #include "lpub.h"
 #include "positionlock.h"
+#include "csiitem.h"
+#include "stepcamera.h"
 
 /****************************************************************************
  *
@@ -67,12 +69,15 @@ void MultiStepRangesBackgroundItem::mousePressEvent(QGraphicsSceneMouseEvent *ev
   mouseIsDown = true;
   positionChanged = false;
   position = pos();
+  if (event->button() == Qt::LeftButton)
+    placeGrabbers();
 }
 
 void MultiStepRangesBackgroundItem::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
 {
   QGraphicsRectItem::mouseMoveEvent(event);
   positionChanged = true;
+  placeGrabbers();
 }
 
 void MultiStepRangesBackgroundItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
@@ -91,6 +96,176 @@ void MultiStepRangesBackgroundItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *
 
     changePlacementOffset(page->topOfSteps(),&meta->LPub.multiStep.placement,StepGroupType,true,false);
   }
+}
+
+/* ---- resize with grabbers in the corners, the opposite corner stays fixed ---- */
+
+static bool isLeft(int corner) { return corner == TopLeftOutsideCorner || corner == BottomLeftOutsideCorner; }
+static bool isTop(int corner)  { return corner == TopLeftOutsideCorner || corner == TopRightOutsideCorner; }
+
+static QPointF oppositeCorner(const QRectF &rect, int corner)
+{
+  return QPointF(isLeft(corner) ? rect.right() : rect.left(), isTop(corner) ? rect.bottom() : rect.top());
+}
+
+void MultiStepRangesBackgroundItem::placeGrabbers()
+{
+  if (!scene())
+    return;
+  bool show = isSelected();
+  const QList<QGraphicsItem *> children = childItems();
+  for (QGraphicsItem *child : children)
+    show |= child->isSelected() && dynamic_cast<CsiItem *>(child);
+  show &= bool(flags() & QGraphicsItem::ItemIsMovable);
+  if (!show && !grabbers[0])
+    return;
+
+  const int    which[4] = { TopLeftOutsideCorner, TopRightOutsideCorner, BottomRightOutsideCorner, BottomLeftOutsideCorner };
+  const QRectF box      = mapRectToParent(rect());
+  for (int i = 0; i < 4; i++) {
+    if (!grabbers[i]) {
+      grabbers[i] = new Grabber(which[i],this,parentItem());
+      grabbers[i]->setToolTip(QObject::tr("Drag to resize the step group"));
+      grabbers[i]->setScreenSize();
+      if (!parentItem())
+        scene()->addItem(grabbers[i]);
+    }
+    grabbers[i]->setPos(isLeft(which[i]) ? box.left() : box.right(), isTop(which[i]) ? box.top() : box.bottom());
+    grabbers[i]->setVisible(show);
+  }
+  grabbersVisible = show;
+}
+
+QVariant MultiStepRangesBackgroundItem::itemChange(GraphicsItemChange change, const QVariant &value)
+{
+  if (change == ItemSelectedHasChanged)
+    placeGrabbers();
+  return QGraphicsRectItem::itemChange(change,value);
+}
+
+void MultiStepRangesBackgroundItem::whichGrabber(int which)
+{
+  selectedGrabber = which;
+  sizeChanged     = false;
+  resizeScale     = 1.0;
+  position        = pos();
+  setTransform(QTransform());
+  resizeAnchor    = oppositeCorner(mapRectToParent(rect()),which);
+}
+
+void MultiStepRangesBackgroundItem::resize(QPointF grabbed)
+{
+  const QSizeF size = rect().size();
+  if (size.width() < 1.0 || size.height() < 1.0)
+    return;
+
+  // follow the mouse in the dominant direction, keep the aspect ratio
+  const QPointF p = parentItem() ? parentItem()->mapFromScene(grabbed) : grabbed;
+  resizeScale = qMax(qAbs(p.x() - resizeAnchor.x()) / size.width(), qAbs(p.y() - resizeAnchor.y()) / size.height());
+  resizeScale = qBound(16.0 / qMin(size.width(),size.height()), resizeScale, 20.0);
+
+  // the steps are scaled with the group until the new images are created
+  setTransform(QTransform::fromScale(resizeScale,resizeScale));
+  setPos(resizeAnchor - oppositeCorner(rect(),selectedGrabber) * resizeScale);
+  sizeChanged = true;
+  placeGrabbers();
+}
+
+static MultiStepRangesBackgroundItem *findGroup(QGraphicsScene *scene)
+{
+  const QList<QGraphicsItem *> items = scene->items();
+  for (QGraphicsItem *item : items)
+    if (MultiStepRangesBackgroundItem *group = dynamic_cast<MultiStepRangesBackgroundItem *>(item))
+      return group;
+  return nullptr;
+}
+
+void MultiStepRangesBackgroundItem::change()
+{
+  if (!sizeChanged)
+    return;
+  sizeChanged = false;
+
+  const QSizeF oldSize  = rect().size();
+  const QSizeF wanted   = oldSize * resizeScale;
+  const QSizeF scalable = page->scalableSize(0.0);
+
+  // numbers, parts lists and margins keep their size, so the images change more than the group
+  qreal scale = 1.0;
+  if (scalable.width() > 0 && scalable.height() > 0)
+    scale += qMin((wanted.width()  - oldSize.width())  / scalable.width(),
+                  (wanted.height() - oldSize.height()) / scalable.height());
+  scale = qBound(0.1,scale,20.0);
+  if (qAbs(scale - 1.0) < 0.01) {
+    setTransform(QTransform());
+    setPos(position);
+    placeGrabbers();
+    return;
+  }
+
+  QList<float> oldScales;
+  const QList<Step *> steps = StepCamera::groupSteps();
+  for (Step *step : steps)
+    oldScales << step->csiStepMeta.modelScale.value();
+
+  const auto setScales = [&oldScales](qreal scale) {
+    const QList<Step *> steps = StepCamera::groupSteps();
+    gui->beginMacro("GroupScale");
+    for (int i = qMin(steps.size(),oldScales.size()) - 1; i >= 0; i--) {
+      FloatMeta meta = steps[i]->csiStepMeta.modelScale;
+      meta.setValue(float(oldScales[i] * scale));
+      lpub->mi.setMetaOfStep(steps[i]->topOfStep(),steps[i]->bottomOfStep(),&meta);
+    }
+    gui->endMacro();
+  };
+
+  // this item is deleted when the page is displayed again
+  QGraphicsScene *view   = scene();
+  const int       corner = selectedGrabber;
+  const QPointF   anchor = parentItem() ? parentItem()->mapToScene(resizeAnchor) : resizeAnchor;
+
+  gui->beginMacro("ResizeStepGroup");
+  setScales(scale);
+
+  QSizeF lastSize  = oldSize;
+  qreal  lastScale = 1.0;
+  for (int pass = 0; pass < 3; pass++) {
+    Gui::displayPageInMacro();
+    MultiStepRangesBackgroundItem *group = findGroup(view);
+    if (!group)
+      break;
+    const QSizeF size = group->rect().size();
+    const qreal  over = qMax(size.width() - wanted.width(), size.height() - wanted.height());
+    if (qAbs(over) <= 2.0 || pass == 2)
+      break;
+    // the size changes linearly with the scale
+    qreal next = 20.0;
+    const qreal change[2] = { size.width() - lastSize.width(),   size.height() - lastSize.height() };
+    const qreal todo[2]   = { wanted.width() - size.width(),     wanted.height() - size.height() };
+    for (int i = 0; i < 2; i++)
+      if (change[i] * (scale - lastScale) > 0)
+        next = qMin(next, scale + todo[i] * (scale - lastScale) / change[i]);
+    next = qBound(0.1,next,20.0);
+    if (qAbs(next - scale) < 0.001)
+      break;
+    lastSize  = size;
+    lastScale = scale;
+    scale     = next;
+    setScales(scale);
+  }
+
+  // the group is placed by its size and what is next to it, move the fixed corner back
+  for (int pass = 0; pass < 3; pass++) {
+    MultiStepRangesBackgroundItem *group = findGroup(view);
+    if (!group)
+      break;
+    const QPointF distance = anchor - oppositeCorner(group->mapRectToScene(group->rect()),corner);
+    if (qAbs(distance.x()) <= 1.0 && qAbs(distance.y()) <= 1.0)
+      break;
+    PositionLock::move(group,distance);
+    Gui::displayPageInMacro();
+  }
+  gui->endMacro();
 }
 
 void MultiStepRangesBackgroundItem::hoverEnterEvent(QGraphicsSceneHoverEvent *event)

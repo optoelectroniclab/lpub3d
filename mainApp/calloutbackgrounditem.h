@@ -92,7 +92,6 @@ protected:
 
 private:
   void   storePlacement();
-  QSizeF scalableSize() const;
 
   Grabber *grabbers[4];
   QSizeF   resizeBaseSize;

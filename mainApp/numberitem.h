@@ -171,8 +171,8 @@ protected:
 
 class StepNumberItem : public NumberPlacementItem
 {
-  Step *step;
 public:
+  Step *step;
   StepNumberItem(
     Step          *step,
     PlacementType  parentRelativeType,

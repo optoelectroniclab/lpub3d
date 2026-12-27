@@ -47,6 +47,7 @@
 #include "calloutbackgrounditem.h"
 #include "textitem.h"
 #include "rotateiconitem.h"
+#include "positionlock.h"
 #include "paths.h"
 #include "pagepointer.h"
 #include "lgraphicsscene.h"
@@ -821,6 +822,10 @@ int Gui::addGraphicsPageItems(
                         } // if callout
                     } // callouts
 
+                    PositionLock::apply(step,step->csiItem,0,0);
+                    if (step->pli.placement.value().locked)
+                        pliMargin[XX] = pliMargin[YY] = 0;
+
                     // place the CSI relative to the entire step's box
 
                     step->csiItem->setPos(step->csiItem->loc[XX],
@@ -1026,6 +1031,8 @@ int Gui::addGraphicsPageItems(
 
         plPage.placeRelativeBounding(page); // center multi-step in page's bounding box
 
+        PositionLock::apply(page,0,0);
+
         page->relativeToSg(page);           // place callouts relative to MULTI_STEP
 
         page->addGraphicsItems(0,0,pageBkGrndItem); // place all multi-step graphics items (e.g. RotateIcon...)
@@ -1125,6 +1132,8 @@ int Gui::addGraphicsPageItems(
     scene->addItem(pageBkGrndItem);
 
     Gui::addPliPartGroupsToScene(page, scene);
+
+    PositionLock::updateItems(scene);
 
     view->setSceneRect(pageBkGrndItem->sceneBoundingRect());
 

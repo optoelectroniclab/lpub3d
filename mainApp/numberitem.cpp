@@ -28,6 +28,7 @@
  ***************************************************************************/
 
 #include "numberitem.h"
+#include "positionlock.h"
 #include "metatypes.h"
 #include <QColor>
 #include <QPixmap>
@@ -534,9 +535,11 @@ void StepNumberItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
   QAction *marginAction       = lpub->getAct("marginAction.1");
   commonMenus.addAction(marginAction,menu,name);
 
+  PositionLock::addToMenu(menu,this);
+
   QAction *selectedAction     = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr) {
+  if (selectedAction == nullptr || PositionLock::trigger(selectedAction)) {
     return;
   }
 

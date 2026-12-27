@@ -24,6 +24,7 @@
 #include "color.h"
 #include "commonmenus.h"
 #include "lpub.h"
+#include "positionlock.h"
 
 /****************************************************************************
  *
@@ -182,9 +183,11 @@ void MultiStepRangeBackgroundItem::contextMenuEvent(
   QAction *marginAction       = lpub->getAct("marginAction.1");
   commonMenus.addAction(marginAction,menu,name);
 
+  PositionLock::addToMenu(menu,parentItem());
+
   QAction *selectedAction     = menu.exec(event->screenPos());
 
-  if ( ! selectedAction ) {
+  if ( ! selectedAction || PositionLock::trigger(selectedAction)) {
       return;
   }
 

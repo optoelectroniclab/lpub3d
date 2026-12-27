@@ -44,6 +44,7 @@
 #include "paths.h"
 #include "editwindow.h"
 #include "submodelusage.h"
+#include "positionlock.h"
 
 #include "lc_viewwidget.h"
 #include "lc_previewwidget.h"
@@ -906,9 +907,11 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     commonMenus.addAction(view3DViewerFileAction,menu);
 #endif
 
+    PositionLock::addToMenu(menu,this);
+
     QAction *selectedAction            = menu.exec(event->screenPos());
 
-    if ( ! selectedAction || SubmodelUsages::trigger(selectedAction) ) {
+    if ( ! selectedAction || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction) ) {
         return;
     }
 
@@ -1032,7 +1035,7 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     } else if (selectedAction == noStepAction) {
         appendMeta(topOfStep,"0 !LPUB NOSTEP");
     } else if (selectedAction == insertRotateIconAction) {
-        appendMeta(topOfStep,"0 !LPUB INSERT ROTATE_ICON");
+        insertRotateIcon(step);
     } else if (selectedAction == addCsiAnnoAction) {
         step->setCsiAnnotationMetas(*meta);
     } else if (selectedAction == refreshCsiAnnoAction) {

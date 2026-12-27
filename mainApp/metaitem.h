@@ -491,6 +491,8 @@ public:
 
   void insertDisplayModel();
   void insertPicture();
+  /* add the symbol for rotating the model to a step, by default to the current step of the page */
+  void insertRotateIcon(Step *step = nullptr);
   void insertText();
   void insertBOM();
   void insertSplitBOM();

@@ -29,10 +29,15 @@
 #define CALLOUTBACKTROUNDH
 
 #include "backgrounditem.h"
+#include "resize.h"
 
 class Callout;
 
-class CalloutBackgroundItem : public PlacementBackgroundItem
+/*
+ * The size of a callout results from its content. Resizing it with the mouse scales the images of
+ * the assemblies and parts so that the callout has this size.
+ */
+class CalloutBackgroundItem : public PlacementBackgroundItem, public AbstractResize
 {
 public:
   Callout            *callout;
@@ -62,7 +67,17 @@ public:
     QGraphicsPixmapItem::setPos(x,y);
   }
 
+  void placeGrabbers() override;
+  void whichGrabber(int which) override;
+  void resize(QPointF grabbed) override;
+  void change() override;
+  QGraphicsItem *myParentItem() override
+  {
+    return parentItem();
+  }
+
 protected:
+  QVariant itemChange(GraphicsItemChange change, const QVariant &value) override;
   void keyPressEvent(QKeyEvent *event) override;
   virtual void contextMenuEvent(QGraphicsSceneContextMenuEvent *event);
   virtual void mouseMoveEvent(QGraphicsSceneMouseEvent *event);
@@ -74,5 +89,14 @@ protected:
   virtual void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget);
   bool isHovered;
   bool mouseIsDown;
+
+private:
+  void   storePlacement();
+  QSizeF scalableSize() const;
+
+  Grabber *grabbers[4];
+  QSizeF   resizeBaseSize;
+  QPointF  resizeAnchor;    // fixed corner while resizing
+  qreal    resizeScale;
 };
 #endif

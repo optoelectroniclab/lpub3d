@@ -518,6 +518,7 @@ Highlighter::Highlighter(QTextDocument *parent)
         QStringLiteral("\\bROTATED\\b"),
         QStringLiteral("\\bLIGHT ROTATION\\b"),
         QStringLiteral("\\bROTATE_ICON\\b"),
+        QStringLiteral("\\bLOCKED\\b"),
         QStringLiteral("\\bROUND\\b"),
         QStringLiteral("\\bROUNDED_TOP_LOGO\\b"),
         QStringLiteral("\\bSATURATION\\b"),

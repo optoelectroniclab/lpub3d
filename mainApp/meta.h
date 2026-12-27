@@ -1322,7 +1322,10 @@ class PlacementMeta  : public LeafMeta
 {
 private:
   PlacementData _value[2];
+  Rc parsePlacement(QStringList &argv, int index, Where &here);
 public:
+  /* true if the LOCAL value is the same as without it, apart from the lock */
+  bool isLocalRedundant();
   PlacementData &value()
   {
     return _value[pushed];

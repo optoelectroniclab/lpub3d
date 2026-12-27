@@ -46,6 +46,7 @@
 #include "lc_application.h"
 #include "imageoutline.h"
 #include "submodelusage.h"
+#include "positionlock.h"
 #include "color.h"
 
 #include <QCryptographicHash>
@@ -3127,6 +3128,9 @@ void Step::addGraphicsItems(
   offsetX += loc[XX];
   offsetY += loc[YY];
 
+  if (parentRelativeType == StepGroupType)
+      PositionLock::apply(this, &csiPlacement, offsetX, offsetY);
+
   // Background Rectangle Item
   if (multiStep) {
       stepBackground =
@@ -3229,6 +3233,8 @@ void Step::addGraphicsItems(
       default:
           break;
       }
+      if (parentRelativeType == StepGroupType)
+          PositionLock::apply(&rotateIcon, offsetX, offsetY);
       ri->assign(&rotateIcon);
       ri->setPos(offsetX + ri->loc[XX],
                  offsetY + ri->loc[YY]);

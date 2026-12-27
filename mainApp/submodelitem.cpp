@@ -45,6 +45,7 @@
 
 #include "lc_viewwidget.h"
 #include "lc_previewwidget.h"
+#include "positionlock.h"
 
 const Where &SubModel::topOfStep()
 {
@@ -1828,9 +1829,11 @@ void SubModelBackgroundItem::contextMenuEvent(
     commonMenus.addAction(copySmpImagePathAction,menu,name);
 #endif
 
+    PositionLock::addToMenu(menu,this);
+
     QAction *selectedAction          = menu.exec(event->screenPos());
 
-    if (selectedAction == nullptr) {
+    if (selectedAction == nullptr || PositionLock::trigger(selectedAction)) {
         return;
     }
 

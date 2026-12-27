@@ -33,6 +33,7 @@
 #include <QFileDialog>
 #include "commonmenus.h"
 #include "submodelusage.h"
+#include "positionlock.h"
 #include "ranges_element.h"
 #include "range.h"
 #include "range_element.h"
@@ -201,9 +202,39 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
       commonMenus.addAction(refreshPageCacheAction,menu,name);
   }
 
+  // rotate model symbol for the steps that have none
+  QHash<QAction *, Step *> rotateIconActions;
+  if (fullContextMenu) {
+      QList<Step *> steps;
+      for (AbstractStepsElement *element : page->list)
+          if (Range *range = dynamic_cast<Range *>(element))
+              for (AbstractRangeElement *rangeElement : range->list)
+                  if (Step *step = dynamic_cast<Step *>(rangeElement))
+                      steps << step;
+      const QString text = QObject::tr("Insert Rotate Model Symbol");
+      const QIcon icon(":/resources/rotateicon.png");
+      QMenu *stepMenu = steps.size() > 1 ? menu.addMenu(icon,text) : nullptr;
+      for (Step *step : steps) {
+          if (step->placeRotateIcon)
+              continue;
+          QAction *action = stepMenu ? stepMenu->addAction(QObject::tr("Step %1").arg(step->stepNumber.number))
+                                     : menu.addAction(icon,text);
+          rotateIconActions.insert(action,step);
+      }
+      if (stepMenu)
+          stepMenu->menuAction()->setVisible(!rotateIconActions.isEmpty());
+
+      PositionLock::addPageActions(menu,scene());
+  }
+
   QAction *selectedAction            = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr || SubmodelUsages::trigger(selectedAction)) {
+  if (selectedAction == nullptr || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction)) {
+      return;
+  }
+
+  if (Step *step = rotateIconActions.value(selectedAction)) {
+      insertRotateIcon(step);
       return;
   }
 

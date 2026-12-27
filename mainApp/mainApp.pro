@@ -560,6 +560,7 @@ HEADERS += \
     imageoutline.h \
     pageoverview.h \
     pagecount.h \
+    positionlock.h \
     stickerparts.h \
     submodelcolordialog.h \
     submodelitem.h \
@@ -695,6 +696,7 @@ SOURCES += \
     imageoutline.cpp \
     pageoverview.cpp \
     pagecount.cpp \
+    positionlock.cpp \
     stickerparts.cpp \
     submodelcolordialog.cpp \
     submodelglobals.cpp \

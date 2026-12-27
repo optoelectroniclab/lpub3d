@@ -9,12 +9,15 @@
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QKeyEvent>
+#include <QGraphicsItem>
+#include <QGraphicsView>
 #include <QLabel>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMetaMethod>
+#include <QMouseEvent>
 #include <QPointer>
 #include <QSettings>
 #include <QTimer>
@@ -294,6 +297,38 @@ QString GuiTestServer::execute(const QStringList &request)
         QCoreApplication::postEvent(widget, new QContextMenuEvent(QContextMenuEvent::Mouse, position,
                                                                   widget->mapToGlobal(position)));
         return "ok";
+    }
+    if (command == "drag") {
+        // without movement it is a mouse click
+        QWidget *widget = qobject_cast<QWidget *>(object(name));
+        if (!widget || request.size() < 6)
+            return "error: no widget";
+        const QPoint from(request[2].toInt(), request[3].toInt()), to(request[4].toInt(), request[5].toInt());
+        const auto post = [widget](QEvent::Type type, const QPoint &position, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QCoreApplication::postEvent(widget, new QMouseEvent(type, position, widget->mapToGlobal(position),
+                                                                button, buttons, Qt::NoModifier));
+        };
+        post(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        const int steps = from == to ? 0 : 10;
+        for (int i = 1; i <= steps; i++)
+            post(QEvent::MouseMove, from + (to - from) * i / steps, Qt::NoButton, Qt::LeftButton);
+        post(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+        return "ok";
+    }
+    if (command == "items") {
+        const QGraphicsView *view = qobject_cast<QGraphicsView *>(object(name));
+        if (!view || !view->scene())
+            return "error: no view";
+        QString result;
+        const QList<QGraphicsItem *> items = view->scene()->items();
+        for (const QGraphicsItem *item : items) {
+            if (item->toolTip().isEmpty() || !item->isVisible())
+                continue;
+            const QRect rect = view->mapFromScene(item->sceneBoundingRect()).boundingRect();
+            result += QString("%1\t%2\t%3\t%4\t%5\n").arg(item->toolTip().simplified()).arg(rect.left()).arg(rect.top())
+                                                      .arg(rect.width()).arg(rect.height());
+        }
+        return result;
     }
     if (command == "menu") {
         const QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());

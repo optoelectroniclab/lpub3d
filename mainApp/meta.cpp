@@ -795,7 +795,44 @@ void PlacementMeta::setValue(
   _value[pushed].rectPlacement = placement;
 }
 
+bool PlacementMeta::isLocalRedundant()
+{
+  if (!pushed)
+    return false;
+  const QString local = format(true,false);
+  pushed = false;
+  const QString other = format(true,false);
+  pushed = true;
+  return local == other;
+}
+
 Rc PlacementMeta::parse(QStringList &argv, int index,Where &here)
+{
+  // position lock at the end of the line: LOCKED x y
+  const int lock = argv.size() - 3;
+  if (lock <= index || argv[lock] != "LOCKED") {
+    const Rc rc = parsePlacement(argv,index,here);
+    if (rc == OkRc)
+      _value[pushed].locked = false;
+    return rc;
+  }
+
+  bool ok[2];
+  const float x = argv[lock+1].toFloat(&ok[0]);
+  const float y = argv[lock+2].toFloat(&ok[1]);
+  if (!ok[0] || !ok[1])
+    return FailureRc;
+  QStringList placementArgv = argv.mid(0,lock);
+  const Rc rc = parsePlacement(placementArgv,index,here);
+  if (rc == OkRc) {
+    _value[pushed].locked      = true;
+    _value[pushed].lockedAt[0] = x;
+    _value[pushed].lockedAt[1] = y;
+  }
+  return rc;
+}
+
+Rc PlacementMeta::parsePlacement(QStringList &argv, int index,Where &here)
 {
   float _offsets[2];
   Rc rc = FailureRc;
@@ -1029,6 +1066,10 @@ QString PlacementMeta::format(bool local, bool global)
                           .arg(double(_value[pushed].offsets[1]),0,'f',4);
     foo += bar;
   }
+  if (_value[pushed].locked)
+    foo += QString(" LOCKED %1 %2")
+                   .arg(double(_value[pushed].lockedAt[0]),0,'f',5)
+                   .arg(double(_value[pushed].lockedAt[1]),0,'f',5);
 /* DEBUG - COMMENT TO ENABLE
 #ifdef QT_DEBUG_MODE
   qDebug()  << "\nMETA.CPP: PLACEMENT META FORMAT: "
@@ -1059,14 +1100,15 @@ QString PlacementMeta::format(bool local, bool global)
 void PlacementMeta::doc(QStringList &out, QString preamble)
 {
   out << preamble + " (( TOP | BOTTOM ) | ( LEFT | CENTER | RIGHT )) | ( TOP_LEFT | TOP_RIGHT | BOTTOM_LEFT | BOTTOM_RIGHT )"
-                    " ( PAGE | ASSEM ( INSIDE | OUTSIDE ) | MULTI_STEP | STEP_NUMBER | PLI | SUBMODEL_DISPLAY | ROTATE_ICON | CALLOUT )";
+                    " ( PAGE | ASSEM ( INSIDE | OUTSIDE ) | MULTI_STEP | STEP_NUMBER | PLI | SUBMODEL_DISPLAY | ROTATE_ICON | CALLOUT )"
+                    " [ OFFSET <decimal X> <decimal Y> ] [ LOCKED <decimal X> <decimal Y> ]";
 }
 
 void PlacementMeta::metaKeywords(QStringList &out, QString preamble)
 {
 
   out << preamble + " TOP BOTTOM LEFT CENTER RIGHT TOP_LEFT TOP_RIGHT BOTTOM_LEFT BOTTOM_RIGHT"
-                    " PAGE ASSEM INSIDE OUTSIDE MULTI_STEP STEP_NUMBER PLI SUBMODEL_DISPLAY ROTATE_ICON CALLOUT";
+                    " PAGE ASSEM INSIDE OUTSIDE MULTI_STEP STEP_NUMBER PLI SUBMODEL_DISPLAY ROTATE_ICON CALLOUT OFFSET LOCKED";
 }
 /* ------------------ */
 

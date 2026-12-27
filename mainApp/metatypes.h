@@ -338,6 +338,8 @@ public:
   bool           stepNumberShown;
 
   float offsets[2];
+  bool  locked;       // fixed position on the page, see positionlock.h
+  float lockedAt[2];  // top left corner, fraction of the page size
   PlacementData()
   {
     clear();
@@ -353,6 +355,9 @@ public:
     subModelShown   = false;
     rotateIconShown = false;
     stepNumberShown = false;
+    locked          = false;
+    lockedAt[0]     = 0;
+    lockedAt[1]     = 0;
   }
 };
 

@@ -58,6 +58,7 @@
 #include "lc_viewwidget.h"
 #include "lc_library.h"
 #include "lc_previewwidget.h"
+#include "positionlock.h"
 
 QCache<QString,QString> Pli::orientation;
 
@@ -3603,9 +3604,11 @@ void PliBackgroundItem::contextMenuEvent(
             commonMenus.addAction(deleteBomAction,menu,name);
         }
 
+        PositionLock::addToMenu(menu,this);
+
         QAction *selectedAction        = menu.exec(event->screenPos());
 
-        if (selectedAction == nullptr) {
+        if (selectedAction == nullptr || PositionLock::trigger(selectedAction)) {
             return;
         }
 

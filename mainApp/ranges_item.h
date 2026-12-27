@@ -50,6 +50,10 @@ public:
     QRectF rect,
     QGraphicsItem *parent, 
     Meta *_meta);
+  Steps *steps() const
+  {
+    return page;
+  }
 protected:
   virtual void mousePressEvent(QGraphicsSceneMouseEvent *event);
   virtual void mouseMoveEvent( QGraphicsSceneMouseEvent *event);

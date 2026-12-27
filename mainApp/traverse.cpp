@@ -3269,6 +3269,10 @@ int Gui::findPage(
 
     RotStepMeta saveRotStep = meta.rotStep;
 
+    FloatMeta calloutAssemScale;
+    FloatMeta calloutPliScale;
+    bool      calloutScalesSaved = false;
+
     bool                    buildModItems = false;
     bool                    buildModInsert = false;
 
@@ -4212,6 +4216,12 @@ int Gui::findPage(
                 break;
 
             case CalloutBeginRc:
+                // the scales set in a callout end with the callout
+                if ( ! opts.flags.callout) {
+                    calloutAssemScale = meta.LPub.callout.csi.modelScale;
+                    calloutPliScale   = meta.LPub.pli.modelScale;
+                    calloutScalesSaved = true;
+                }
                 // a highlighted submodel is no callout
                 opts.flags.callout = meta.LPub.callout.begin.value() != CalloutBeginMeta::Highlight;
                 break;
@@ -4219,6 +4229,11 @@ int Gui::findPage(
             case CalloutEndRc:
                 opts.flags.callout = false;
                 meta.LPub.callout.placement.clear();
+                if (calloutScalesSaved) {
+                    meta.LPub.callout.csi.modelScale = calloutAssemScale;
+                    meta.LPub.pli.modelScale         = calloutPliScale;
+                    calloutScalesSaved = false;
+                }
                 break;
 
             case InsertCoverPageRc:

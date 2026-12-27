@@ -31,6 +31,7 @@
 #include "color.h"
 
 #include "lpub.h"
+#include "positionlock.h"
 
 void RotateIconItem::setAttributes(
   Step           *_step,
@@ -493,9 +494,11 @@ void RotateIconItem::contextMenuEvent(
   QAction *deleteRotateIconAction = lpub->getAct("deleteRotateIconAction.1");
   commonMenus.addAction(deleteRotateIconAction,menu,name);
 
+  PositionLock::addToMenu(menu,this);
+
   QAction *selectedAction         = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr) {
+  if (selectedAction == nullptr || PositionLock::trigger(selectedAction)) {
       return;
   }
 

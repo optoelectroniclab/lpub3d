@@ -30,12 +30,15 @@
 
 #include "lpub.h"
 #include "callout.h"
+#include "range.h"
+#include "step.h"
 #include "csiitem.h"
 #include "calloutbackgrounditem.h"
 #include "pointer.h"
 #include "calloutpointeritem.h"
 #include "commonmenus.h"
 #include "submodelusage.h"
+#include "positionlock.h"
 
 CalloutBackgroundItem::CalloutBackgroundItem(
   Callout       *_callout,
@@ -49,6 +52,8 @@ CalloutBackgroundItem::CalloutBackgroundItem(
   QGraphicsView *_view)
     : isHovered(false)
     , mouseIsDown(false)
+    , grabbers{}
+    , resizeScale(1.0)
 {
   callout     = _callout;
   view        = _view;
@@ -164,9 +169,11 @@ void CalloutBackgroundItem::contextMenuEvent(
   SubmodelUsages::addToMenu(menu,callout->topOfCallout().modelName,
                             callout->topOfCallout().lineNumber,callout->bottomOfCallout().lineNumber);
 
+  PositionLock::addToMenu(menu,this);
+
   QAction *selectedAction      = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr || SubmodelUsages::trigger(selectedAction)) {
+  if (selectedAction == nullptr || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction)) {
       return;
   } else if (selectedAction == addPointerAction) {
     int pid = callout->pointerList.size()+1;
@@ -272,6 +279,7 @@ void CalloutBackgroundItem::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
     if (delta.x() || delta.y()) {
       callout->drawTips(delta,CalloutType);
       positionChanged = true;
+      placeGrabbers();
     }
   }
 }
@@ -287,6 +295,8 @@ void CalloutBackgroundItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
   positionChanged = false;
   position = pos();
   QGraphicsItem::mousePressEvent(event);
+  if (event->button() == Qt::LeftButton)
+    placeGrabbers();
 }
 
 void CalloutBackgroundItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event)
@@ -346,26 +356,212 @@ void CalloutBackgroundItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
       placementData.offsets[1] -= cH;
 
       placement.setValue(placementData);
-
-      // Update the placement of this callout and drop surplus placement lines (only the last one counts)
-      static const QRegularExpression placementRx("^\\s*0\\s+!*LPUB\\s+CALLOUT\\s+PLACEMENT\\s");
-      QList<Where> lines;
-      for (Where walk = callout->topOfCallout()+1; walk < callout->bottomOfCallout().lineNumber; ++walk) {
-        if (lpub->ldrawFile.readLine(walk.modelName,walk.lineNumber).contains(placementRx))
-          lines.append(walk);
-      }
-
-      if (lines.isEmpty()) {
-        changePlacementOffset(callout->topOfCallout(),&placement,CalloutType,false,0);
-      } else {
-        replaceMeta(lines.takeLast(),placement.format(false,false));
-        while (!lines.isEmpty())
-          deleteMeta(lines.takeLast());
-      }
+      storePlacement();
     }
 
     gui->endMacro();
   }
+}
+
+void CalloutBackgroundItem::storePlacement()
+{
+  // Update the placement of this callout and drop surplus placement lines (only the last one counts)
+  static const QRegularExpression placementRx("^\\s*0\\s+!*LPUB\\s+CALLOUT\\s+PLACEMENT\\s");
+  QList<Where> lines;
+  for (Where walk = callout->topOfCallout()+1; walk < callout->bottomOfCallout().lineNumber; ++walk) {
+    if (lpub->ldrawFile.readLine(walk.modelName,walk.lineNumber).contains(placementRx))
+      lines.append(walk);
+  }
+
+  if (lines.isEmpty()) {
+    changePlacementOffset(callout->topOfCallout(),&placement,CalloutType,false,0);
+  } else {
+    replaceMeta(lines.takeLast(),placement.format(false,false));
+    while (!lines.isEmpty())
+      deleteMeta(lines.takeLast());
+  }
+}
+
+/* ---- resize with grabbers in the corners, the opposite corner stays fixed ---- */
+
+void CalloutBackgroundItem::placeGrabbers()
+{
+  if (!scene())
+    return;
+  const bool show = isSelected() && (flags() & QGraphicsItem::ItemIsMovable);
+  if (!show && !grabbers[0])
+    return;
+  const QRectF  rect = mapRectToParent(boundingRect());
+  const QPointF corners[4] = { rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft() };
+  const int     which[4]   = { TopLeftOutsideCorner, TopRightOutsideCorner, BottomRightOutsideCorner, BottomLeftOutsideCorner };
+  for (int i = 0; i < 4; i++) {
+    if (!grabbers[i]) {
+      grabbers[i] = new Grabber(which[i],this,parentItem());
+      grabbers[i]->setToolTip(QObject::tr("Drag to resize the callout"));
+      grabbers[i]->setScreenSize();
+      if (!parentItem())
+        scene()->addItem(grabbers[i]);
+    }
+    grabbers[i]->setPos(corners[i]);
+    grabbers[i]->setVisible(show);
+  }
+  grabbersVisible = show;
+}
+
+QVariant CalloutBackgroundItem::itemChange(GraphicsItemChange change, const QVariant &value)
+{
+  if (change == ItemSelectedHasChanged)
+    placeGrabbers();
+  return PlacementBackgroundItem::itemChange(change,value);
+}
+
+void CalloutBackgroundItem::whichGrabber(int which)
+{
+  selectedGrabber = which;
+  sizeChanged     = false;
+  resizeScale     = 1.0;
+  position        = pos();
+  resizeBaseSize  = boundingRect().size();
+  setTransform(QTransform());
+  const QRectF rect = mapRectToParent(boundingRect());
+  resizeAnchor = which == TopLeftOutsideCorner     ? rect.bottomRight() :
+                 which == TopRightOutsideCorner    ? rect.bottomLeft()  :
+                 which == BottomRightOutsideCorner ? rect.topLeft()     : rect.topRight();
+}
+
+void CalloutBackgroundItem::resize(QPointF grabbed)
+{
+  const qreal w0 = resizeBaseSize.width();
+  const qreal h0 = resizeBaseSize.height();
+  if (w0 < 1.0 || h0 < 1.0)
+    return;
+
+  // follow the mouse in the dominant direction, keep the aspect ratio
+  const QPointF p = parentItem() ? parentItem()->mapFromScene(grabbed) : grabbed;
+  resizeScale = qMax(qAbs(p.x() - resizeAnchor.x()) / w0, qAbs(p.y() - resizeAnchor.y()) / h0);
+  resizeScale = qBound(16.0 / qMin(w0,h0), resizeScale, 20.0);
+
+  const bool left = selectedGrabber == TopLeftOutsideCorner || selectedGrabber == BottomLeftOutsideCorner;
+  const bool top  = selectedGrabber == TopLeftOutsideCorner || selectedGrabber == TopRightOutsideCorner;
+  const QPointF topLeft = resizeAnchor - QPointF(left ? w0 * resizeScale : 0, top ? h0 * resizeScale : 0);
+  setTransform(QTransform::fromScale(resizeScale,resizeScale));
+  QGraphicsPixmapItem::setPos(topLeft - boundingRect().topLeft() * resizeScale);
+  sizeChanged = true;
+  placeGrabbers();
+}
+
+/* the part of the size that changes with the scale of the images; borders, margins and texts do not */
+QSizeF CalloutBackgroundItem::scalableSize() const
+{
+  // steps are stacked along one axis, columns or rows of steps along the other
+  const int along  = callout->allocType() == Vertical ? YY : XX;
+  const int across = along == YY ? XX : YY;
+  qreal size[2] = { 0, 0 };
+  for (AbstractStepsElement *element : callout->list) {
+    Range *range = dynamic_cast<Range *>(element);
+    if (!range)
+      continue;
+    qreal rangeSize[2] = { 0, 0 };
+    for (AbstractRangeElement *rangeElement : range->list) {
+      Step *step = dynamic_cast<Step *>(rangeElement);
+      if (!step)
+        continue;
+      qreal stepSize[2] = { qreal(step->csiPlacement.size[XX]), qreal(step->csiPlacement.size[YY]) };
+      if (step->pli.tsize()) {
+        // the parts list is next to the assembly along one axis; its texts and borders are not scaled
+        const PlacementEnc where = step->pli.placement.value().placement;
+        const int  axis  = where == Left || where == Right ? XX : YY;
+        const qreal part = 0.7;
+        stepSize[axis] += step->pli.size[axis] * part;
+        stepSize[1-axis] = qMax(stepSize[1-axis], step->pli.size[1-axis] * part);
+      }
+      rangeSize[along] += stepSize[along];
+      rangeSize[across] = qMax(rangeSize[across],stepSize[across]);
+    }
+    size[along]   = qMax(size[along],rangeSize[along]);
+    size[across] += rangeSize[across];
+  }
+  return QSizeF(size[XX],size[YY]);
+}
+
+void CalloutBackgroundItem::change()
+{
+  if (!sizeChanged)
+    return;
+  sizeChanged = false;
+
+  // scale of the images that makes the callout fit into the new rectangle
+  const QSizeF scalable = scalableSize();
+  qreal scale = 1.0;
+  if (scalable.width() > 0 && scalable.height() > 0)
+    scale = 1.0 + qMin(resizeBaseSize.width()  * (resizeScale - 1.0) / scalable.width(),
+                       resizeBaseSize.height() * (resizeScale - 1.0) / scalable.height());
+  scale = qBound(0.1,scale,20.0);
+
+  if (qAbs(scale - 1.0) < 0.01) {
+    setTransform(QTransform());
+    QGraphicsPixmapItem::setPos(position);
+    placeGrabbers();
+    return;
+  }
+
+  const QSizeF newSize = resizeBaseSize + scalable * (scale - 1.0);
+  const bool left = selectedGrabber == TopLeftOutsideCorner || selectedGrabber == BottomLeftOutsideCorner;
+  const bool top  = selectedGrabber == TopLeftOutsideCorner || selectedGrabber == TopRightOutsideCorner;
+  const QPointF newPos = resizeAnchor - QPointF(left ? newSize.width() : 0, top ? newSize.height() : 0);
+
+  gui->beginMacro(QString("ResizeCallout"));
+
+  /*
+   * Keep the fixed corner. A callout next to an assembly that was never moved remains placed automatically:
+   * with an offset the assembly would no longer be centred together with the callout.
+   */
+  PlacementData data = placement.value();
+  if (data.relativeTo != CsiType || data.offsets[XX] != 0.0f || data.offsets[YY] != 0.0f ||
+      callout->parentStep->csiPlacement.placement.value().locked) {
+    const qreal refSize[2] = {
+      data.relativeTo == CsiType ? csiRect.width()  : lpub->pageSize(callout->meta.LPub.page,0),
+      data.relativeTo == CsiType ? csiRect.height() : lpub->pageSize(callout->meta.LPub.page,1) };
+    // movement caused by the new size only
+    Placement reference;
+    reference.setSize(int(refSize[XX]),int(refSize[YY]));
+    Placement resized;
+    resized.placement = placement;
+    int noMargin[2] = { 0, 0 };
+    int oldSize[2]  = { int(resizeBaseSize.width()), int(resizeBaseSize.height()) };
+    int size[2]     = { qRound(newSize.width()), qRound(newSize.height()) };
+    reference.placeRelative(&resized,oldSize,noMargin);
+    const QPointF oldLoc(resized.loc[XX],resized.loc[YY]);
+    reference.placeRelative(&resized,size,noMargin);
+    const QPointF moved = newPos - position - (QPointF(resized.loc[XX],resized.loc[YY]) - oldLoc);
+    if (qAbs(moved.x()) > 1.0 || qAbs(moved.y()) > 1.0) {
+      data.offsets[XX] += float(moved.x() / refSize[XX]);
+      data.offsets[YY] += float(moved.y() / refSize[YY]);
+      placement.setValue(data);
+      storePlacement();
+    }
+  }
+
+  // The submodel is processed with the settings before its line, so new lines are added at the top
+  const Where topOf = callout->topOfCallout();
+  QList<FloatMeta> scales { callout->meta.LPub.callout.csi.modelScale };
+  if (calloutMeta.begin.value() == CalloutBeginMeta::Unassembled)
+    scales << callout->meta.LPub.pli.modelScale;
+  QStringList added;
+  for (FloatMeta &meta : scales) {
+    meta.setValue(float(qreal(meta.value()) * scale));
+    const Where here = meta.here();
+    const QString line = meta.format(false,false);
+    if (here.modelName == topOf.modelName && here.lineNumber > topOf.lineNumber &&
+        here.lineNumber < callout->bottomOfCallout().lineNumber)
+      replaceMeta(here,line);
+    else
+      added << line;
+  }
+  for (const QString &line : added)
+    appendMeta(topOf,line);
+
+  gui->endMacro();
 }
 
 void CalloutBackgroundItem::hoverEnterEvent(QGraphicsSceneHoverEvent *event)

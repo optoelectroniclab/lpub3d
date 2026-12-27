@@ -1960,6 +1960,7 @@ private slots:
     void insertDisplayModel();
     void addPicture();
     void addText();
+    void insertRotateIcon();
     void addBom();
     void removeLPubFormatting();
     void removeBuildModFormat();

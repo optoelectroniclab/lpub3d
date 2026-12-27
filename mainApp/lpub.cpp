@@ -319,6 +319,11 @@ void Gui::addText()
   lpub->mi.insertText();
 }
 
+void Gui::insertRotateIcon()
+{
+  lpub->mi.insertRotateIcon();
+}
+
 void Gui::addBom()
 {
   lpub->mi.insertBOM();
@@ -5323,6 +5328,13 @@ void Gui::createActions()
     lpub->actions.insert(insertDisplayModelAct->objectName(), Action(QStringLiteral("Edit.Insert Display Model"), insertDisplayModelAct));
     connect(insertDisplayModelAct, SIGNAL(triggered()), gui, SLOT(insertDisplayModel()));
 
+    QAction *insertRotateIconAct = new QAction(QIcon(":/resources/rotateicon.png"),tr("Insert Rotate Model Symbol"),gui);
+    insertRotateIconAct->setObjectName("insertRotateIconAct.1");
+    insertRotateIconAct->setStatusTip(tr("Show the symbol for rotating the model in the current step"));
+    insertRotateIconAct->setEnabled(false);
+    lpub->actions.insert(insertRotateIconAct->objectName(), Action(QStringLiteral("Edit.Insert Rotate Model Symbol"), insertRotateIconAct));
+    connect(insertRotateIconAct, SIGNAL(triggered()), gui, SLOT(insertRotateIcon()));
+
     QAction *addTextAct = new QAction(QIcon(":/resources/addtext.png"),tr("Add Text"),gui);
     addTextAct->setObjectName("addTextAct.1");
     addTextAct->setShortcut(QStringLiteral("Ctrl+Alt+T"));
@@ -6278,10 +6290,10 @@ void Gui::createActions()
                                            "  You can show hidden part annotations.\n"));
         lpub->actions.insert(showCsiAnnoAction->objectName(), Action(QStringLiteral("AssemblyContext.Show Hidden Part Annotations"), showCsiAnnoAction));
 
-        QAction *insertRotateIconAction = commonMenus.addAction(*contextMenu,QIcon(":/resources/rotateicon.png"),tr("Insert Rotate Icon"));
+        QAction *insertRotateIconAction = commonMenus.addAction(*contextMenu,QIcon(":/resources/rotateicon.png"),tr("Insert Rotate Model Symbol"));
         insertRotateIconAction->setObjectName("insertRotateIconAction.1");
-        insertRotateIconAction->setStatusTip(tr("Insert a rotate image to the model assembly..."));
-        insertRotateIconAction->setWhatsThis(tr("Insert Rotate Icon:\n"
+        insertRotateIconAction->setStatusTip(tr("Show the symbol for rotating the model next to this assembly"));
+        insertRotateIconAction->setWhatsThis(tr("Insert Rotate Model Symbol:\n"
                                                 "  You can insert a rotate image to the model assembly.\n"));
         lpub->actions.insert(insertRotateIconAction->objectName(), Action(QStringLiteral("AssemblyContext.Insert Rotate Icon"), insertRotateIconAction));
 
@@ -6718,6 +6730,7 @@ void Gui::enableActions()
   gui->getAct("highlightStepSetupAct.1")->setEnabled(true);
   gui->getAct("insertDisplayModelAct.1")->setEnabled(true);
   gui->getAct("addPictureAct.1")->setEnabled(true);
+  gui->getAct("insertRotateIconAct.1")->setEnabled(true);
   gui->getAct("removeLPubFormatDocumentAct.1")->setEnabled(true);
   gui->getAct("removeLPubFormatBomAct.1")->setEnabled(true);
   gui->getAct("removeLPubFormatPageAct.1")->setEnabled(true);
@@ -6827,6 +6840,7 @@ void Gui::disableActions()
   gui->getAct("highlightStepSetupAct.1")->setEnabled(false);
   gui->getAct("insertDisplayModelAct.1")->setEnabled(false);
   gui->getAct("addPictureAct.1")->setEnabled(false);
+  gui->getAct("insertRotateIconAct.1")->setEnabled(false);
   gui->getAct("removeLPubFormatBomAct.1")->setEnabled(false);
   gui->getAct("removeLPubFormatDocumentAct.1")->setEnabled(false);
   gui->getAct("removeLPubFormatPageAct.1")->setEnabled(false);
@@ -7057,6 +7071,7 @@ void Gui::createMenus()
     editMenu->addAction(gui->getAct("deletePageAct.1"));
     editMenu->addAction(gui->getAct("insertDisplayModelAct.1"));
     editMenu->addAction(gui->getAct("addPictureAct.1"));
+    editMenu->addAction(gui->getAct("insertRotateIconAct.1"));
     editMenu->addAction(gui->getAct("addTextAct.1"));
     editMenu->addAction(gui->getAct("addBomAct.1"));
     editMenu->addAction(gui->getAct("cycleEachPageAct.1"));
@@ -7404,6 +7419,7 @@ void Gui::createToolBars()
     editToolBar->addAction(gui->getAct("deletePageAct.1"));
     editToolBar->addAction(gui->getAct("insertDisplayModelAct.1"));
     editToolBar->addAction(gui->getAct("addPictureAct.1"));
+    editToolBar->addAction(gui->getAct("insertRotateIconAct.1"));
     editToolBar->addAction(gui->getAct("addTextAct.1"));
     editToolBar->addAction(gui->getAct("addBomAct.1"));
 

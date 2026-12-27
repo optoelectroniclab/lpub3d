@@ -1694,6 +1694,7 @@ void MetaItem::changePlacement(
   PlacementData placementData = placement->value();
   bool ok = PlacementDialog::getPlacement(parentType,relativeType,placementData,title);
   if (ok) {
+    placementData.locked = false; // the selected placement would have no effect
     placement->setValue(placementData);
     setMeta(topOfSteps,bottomOfSteps,placement,useTop,append,local,useLocal);
   }
@@ -3162,6 +3163,31 @@ void MetaItem::insertDisplayModel()
   here.lineNumber++;
   insertMeta(here, "0 STEP");
   endMacro();
+}
+
+void MetaItem::insertRotateIcon(Step *step)
+{
+  if (!step) {
+    // the current step may belong to another page
+    for (AbstractStepsElement *element : lpub->page.list) {
+      Range *range = dynamic_cast<Range *>(element);
+      if (!range)
+        continue;
+      for (AbstractRangeElement *rangeElement : range->list) {
+        Step *pageStep = dynamic_cast<Step *>(rangeElement);
+        if (pageStep && !pageStep->placeRotateIcon && (!step || pageStep == lpub->currentStep))
+          step = pageStep;
+      }
+    }
+  }
+  if (!step || step->placeRotateIcon) {
+    emit gui->messageSig(LOG_INFO_STATUS,QObject::tr("This page has no step without a rotate model symbol."));
+    return;
+  }
+  Where insertPosition = step->topOfStep();
+  if (insertPosition.modelName == lpub->ldrawFile.topLevelFile() && insertPosition.lineNumber < 2)
+    scanPastGlobal(insertPosition);
+  appendMeta(insertPosition,"0 !LPUB INSERT ROTATE_ICON");
 }
 
 void MetaItem::insertPicture()

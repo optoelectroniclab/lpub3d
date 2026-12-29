@@ -56,6 +56,10 @@ public:
     return page;
   }
 
+  // all steps in the same scale, as large as possible in the frame of the group and inside of the page.
+  // The items of the page are deleted.
+  static void autoSizeSteps(QGraphicsScene *scene);
+
   // resize with grabbers in the corners, shown when the group or one of its assemblies is selected
   void placeGrabbers() override;
   void whichGrabber(int which) override;

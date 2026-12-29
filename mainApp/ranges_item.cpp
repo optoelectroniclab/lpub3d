@@ -19,6 +19,9 @@
 #include <QGraphicsItem>
 
 #include "ranges_item.h"
+
+#include <QRegularExpression>
+
 #include "range.h"
 #include "step.h"
 #include "color.h"
@@ -268,6 +271,116 @@ void MultiStepRangesBackgroundItem::change()
   gui->endMacro();
 }
 
+void MultiStepRangesBackgroundItem::autoSizeSteps(QGraphicsScene *scene)
+{
+  MultiStepRangesBackgroundItem *group = findGroup(scene);
+  QList<Step *> steps = StepCamera::groupSteps();
+  if (!group || steps.isEmpty())
+    return;
+
+  // a frame that is larger than the page is reduced to the page
+  const QRectF frame = group->mapRectToScene(group->rect());
+  const QSizeF pageSize(lpub->pageSize(group->meta->LPub.page,XX),lpub->pageSize(group->meta->LPub.page,YY));
+  const qreal  border = 0.02 * qMin(pageSize.width(),pageSize.height());
+  const QRectF pageArea = QRectF(QPointF(0,0),pageSize).adjusted(border,border,-border,-border);
+  const QSizeF wanted = frame.size().boundedTo(pageArea.size());
+
+  // a fixed size of a step does not fit to the new scale
+  static const QRegularExpression stepSize("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+STEP_SIZE\\s+LOCAL\\b");
+  QList<Where> sizeLines;
+  bool sameSize = true;
+  for (int i = steps.size() - 1; i >= 0; i--) {
+    const Where top = steps[i]->topOfStep();
+    for (int line = steps[i]->bottomOfStep().lineNumber; line >= top.lineNumber; line--)
+      if (lpub->ldrawFile.readLine(top.modelName,line).contains(stepSize))
+        sizeLines << Where(top.modelName,line);
+    sameSize &= qAbs(steps[i]->csiStepMeta.modelScale.value() - steps[0]->csiStepMeta.modelScale.value()) < 0.00005f;
+  }
+
+  // nothing to do, do not add an empty undo step
+  if (sameSize && sizeLines.isEmpty() && pageArea.adjusted(-1,-1,1,1).contains(frame))
+    return;
+
+  gui->beginMacro("AutoSizeSteps");
+  for (const Where &line : sizeLines)
+    gui->deleteLine(line);
+  if (!sizeLines.isEmpty())
+    Gui::displayPageInMacro();
+
+  const auto sameScale = [] (float scale) {
+    const QList<Step *> steps = StepCamera::groupSteps();
+    bool set = false;
+    // lines are added, so from the last to the first step
+    for (int i = steps.size() - 1; i >= 0; i--) {
+      FloatMeta meta = steps[i]->csiStepMeta.modelScale;
+      if (qAbs(meta.value() - scale) < 0.00005f)
+        continue;
+      meta.setValue(scale);
+      lpub->mi.setMetaOfStep(steps[i]->topOfStep(),steps[i]->bottomOfStep(),&meta);
+      set = true;
+    }
+    if (set)
+      Gui::displayPageInMacro();
+  };
+  const auto rounded = [] (qreal scale) { return qRound(qBound(0.01,scale,20.0) * 10000.0) / 10000.0; };
+
+  // the size depends on the scale, but parts lists, numbers and margins keep their size:
+  // estimate the scale from the last size, between the largest that fits and the smallest that does not
+  qreal scale = 20.0, fits = 0.0, tooLarge = 0.0;
+  steps = StepCamera::groupSteps();
+  for (Step *step : steps)
+    scale = qMin(scale,qreal(step->csiStepMeta.modelScale.value()));
+  scale = rounded(scale);
+  for (int pass = 0; pass < 10; pass++) {
+    sameScale(float(scale));
+    group = findGroup(scene);
+    if (!group)
+      break;
+    const QSizeF size  = group->rect().size();
+    const qreal  space = qMin(wanted.width() - size.width(), wanted.height() - size.height());
+    if (space >= 0.0)
+      fits = qMax(fits,scale);
+    else
+      tooLarge = tooLarge > 0.0 ? qMin(tooLarge,scale) : scale;
+    if ((space >= 0.0 && space <= 3.0) || (fits > 0.0 && tooLarge > 0.0 && tooLarge / fits < 1.003))
+      break;
+
+    const QSizeF scalable = group->steps()->scalableSize(0.0);
+    qreal next = scale;
+    if (scalable.width() > 0.0 && scalable.height() > 0.0)
+      next *= 1.0 + qMin((wanted.width()  - 1.0 - size.width())  / scalable.width(),
+                         (wanted.height() - 1.0 - size.height()) / scalable.height());
+    if (tooLarge > 0.0 && next >= tooLarge)
+      next = (fits + tooLarge) / 2.0;
+    if (next <= fits)
+      next = tooLarge > 0.0 ? (fits + tooLarge) / 2.0 : fits * 1.1;
+    next = rounded(next);
+    if (qAbs(next - scale) < 0.00005)
+      break;
+    scale = next;
+  }
+  if (fits > 0.0)
+    sameScale(float(fits));
+
+  // in the middle of the old frame, but inside of the page
+  for (int pass = 0; pass < 3; pass++) {
+    group = findGroup(scene);
+    if (!group)
+      break;
+    const QRectF now = group->mapRectToScene(group->rect());
+    QRectF target = now;
+    target.moveCenter(frame.center());
+    target.moveLeft(qMax(pageArea.left(),qMin(target.left(),pageArea.right()  - target.width())));
+    target.moveTop( qMax(pageArea.top(), qMin(target.top(), pageArea.bottom() - target.height())));
+    const QPointF distance = target.topLeft() - now.topLeft();
+    if (qAbs(distance.x()) <= 1.0 && qAbs(distance.y()) <= 1.0)
+      break;
+    PositionLock::move(group,distance);
+    Gui::displayPageInMacro();
+  }
+  gui->endMacro();
+}
+
 void MultiStepRangesBackgroundItem::hoverEnterEvent(QGraphicsSceneHoverEvent *event)
 {
     isHovered = !this->isSelected() && !mouseIsDown;
@@ -358,14 +471,20 @@ void MultiStepRangeBackgroundItem::contextMenuEvent(
   QAction *marginAction       = lpub->getAct("marginAction.1");
   commonMenus.addAction(marginAction,menu,name);
 
-  StepCamera::addScaleMenu(menu);
+  QAction *autoSizeAction     = menu.addAction(QIcon(":/resources/scale.png"),QObject::tr("Auto-Size Steps"));
+  autoSizeAction->setStatusTip(QObject::tr("Show all steps in the same scale, as large as possible in the frame of the step group"));
 
   PositionLock::addToMenu(menu,parentItem());
 
   QAction *selectedAction     = menu.exec(event->screenPos());
 
-  if ( ! selectedAction || PositionLock::trigger(selectedAction) || StepCamera::triggerScale(selectedAction)) {
+  if ( ! selectedAction || PositionLock::trigger(selectedAction)) {
       return;
+  }
+
+  if (selectedAction == autoSizeAction) {
+    MultiStepRangesBackgroundItem::autoSizeSteps(scene());
+    return; // this item is deleted
   }
 
   if (selectedAction == placementAction) {

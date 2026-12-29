@@ -26,6 +26,7 @@ namespace
 {
 
 const char CameraProperty[] = "stepCamera";
+const char ScaleProperty[]  = "stepScale";
 
 enum CameraAction { CopyAngles = 1, PasteAngles };
 
@@ -228,6 +229,57 @@ void StepCamera::setGroupStep(Step *step, const CameraAnglesData &data)
     if (scope == AllSteps)
         setStepsBefore(step, data);
     gui->endMacro();
+}
+
+void StepCamera::addScaleMenu(QMenu &menu)
+{
+    // the different sizes, in the order of the steps
+    QList<float>       scales;
+    QList<QStringList> numbers;
+    const QList<Step *> steps = groupSteps();
+    if (steps.size() < 2)
+        return;
+    for (Step *step : steps) {
+        const float scale = step->csiStepMeta.modelScale.value();
+        int i = 0;
+        while (i < scales.size() && qAbs(scales[i] - scale) >= 0.00005f)
+            i++;
+        if (i == scales.size()) {
+            scales  << scale;
+            numbers << QStringList();
+        }
+        numbers[i] << QString::number(step->stepNumber.number);
+    }
+
+    QMenu *subMenu = menu.addMenu(QIcon(":/resources/scale.png"), QObject::tr("Same Size for All Steps"));
+    subMenu->menuAction()->setStatusTip(QObject::tr("Show the assemblies of all steps of this group in the same scale"));
+    subMenu->setEnabled(scales.size() > 1);
+    for (int i = 0; i < scales.size(); i++) {
+        QAction *action = subMenu->addAction((numbers[i].size() == 1 ? QObject::tr("Like Step %1 (Scale %2)")
+                                                                     : QObject::tr("Like Steps %1 (Scale %2)"))
+                                             .arg(numbers[i].join(", ")).arg(double(scales[i]), 0, 'f', 2));
+        action->setStatusTip(QObject::tr("Use this scale for the assemblies of all steps of this group"));
+        action->setProperty(ScaleProperty, scales[i]);
+    }
+}
+
+bool StepCamera::triggerScale(QAction *action)
+{
+    const QVariant scale = action ? action->property(ScaleProperty) : QVariant();
+    if (!scale.isValid())
+        return false;
+    const QList<Step *> steps = groupSteps();
+    gui->beginMacro("SameStepSize");
+    // lines are added, so from the last to the first step
+    for (int i = steps.size() - 1; i >= 0; i--) {
+        FloatMeta meta = steps[i]->csiStepMeta.modelScale;
+        if (qAbs(meta.value() - scale.toFloat()) < 0.00005f)
+            continue;
+        meta.setValue(scale.toFloat());
+        lpub->mi.setMetaOfStep(steps[i]->topOfStep(), steps[i]->bottomOfStep(), &meta);
+    }
+    gui->endMacro();
+    return true;
 }
 
 void StepCamera::addToMenu(QMenu &menu, CsiItem *item)

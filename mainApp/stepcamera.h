@@ -56,6 +56,13 @@ namespace StepCamera
      */
     void addNextSteps(Step *lastStep, const Where &topOfSteps, const Where &bottomOfSteps, int count);
 
+    /*
+     * Submenu for the step group: use the size of one step for all steps. Every size of the group is offered once.
+     * triggerScale returns true if the action was created by addScaleMenu, and performs it.
+     */
+    void addScaleMenu(QMenu &menu);
+    bool triggerScale(QAction *action);
+
     /* add the actions to copy and paste the angles to the menu of an assembly */
     void addToMenu(QMenu &menu, CsiItem *item);
 

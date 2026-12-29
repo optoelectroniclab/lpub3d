@@ -358,11 +358,13 @@ void MultiStepRangeBackgroundItem::contextMenuEvent(
   QAction *marginAction       = lpub->getAct("marginAction.1");
   commonMenus.addAction(marginAction,menu,name);
 
+  StepCamera::addScaleMenu(menu);
+
   PositionLock::addToMenu(menu,parentItem());
 
   QAction *selectedAction     = menu.exec(event->screenPos());
 
-  if ( ! selectedAction || PositionLock::trigger(selectedAction)) {
+  if ( ! selectedAction || PositionLock::trigger(selectedAction) || StepCamera::triggerScale(selectedAction)) {
       return;
   }
 

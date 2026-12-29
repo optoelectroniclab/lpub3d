@@ -558,6 +558,7 @@ HEADERS += \
     submodelpages.h \
     submodelusage.h \
     imageoutline.h \
+    partmarks.h \
     pageoverview.h \
     pagecount.h \
     positionlock.h \
@@ -696,6 +697,7 @@ SOURCES += \
     submodelpages.cpp \
     submodelusage.cpp \
     imageoutline.cpp \
+    partmarks.cpp \
     pageoverview.cpp \
     pagecount.cpp \
     positionlock.cpp \

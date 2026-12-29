@@ -7014,6 +7014,8 @@ void LPubMeta::init(BranchMeta *parent, QString name)
   include                  .init(this,"INCLUDE", IncludeRc);
   submodelPages            .init(this,"SUBMODEL_PAGES", SubmodelPagesRc);
   submodelOutline          .init(this,"SUBMODEL_OUTLINE");
+  partFrame                .init(this,"PART_FRAME");
+  partOffset               .init(this,"PART_OFFSET");
   nostep                   .init(this,"NOSTEP", NoStepRc);
   fadeSteps                .init(this,"FADE_STEPS");
   highlightStep            .init(this,"HIGHLIGHT_STEP");

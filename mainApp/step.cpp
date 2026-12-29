@@ -47,6 +47,7 @@
 #include "imageoutline.h"
 #include "submodelusage.h"
 #include "positionlock.h"
+#include "submodelpages.h"
 #include "color.h"
 
 #include <QCryptographicHash>
@@ -404,7 +405,9 @@ int Step::createCsi(
       QDateTime lastModified = QFileInfo(pngName).lastModified();
       QStringList parsedStack = submodelStack();
       parsedStack << parentModelName;
-      if ( ! isOlder(parsedStack,lastModified)) {
+      // images of older versions do not have the position of the parts
+      const bool noProjection = nativeRenderer && ! PartMarks::Projection::read(pngName).isValid();
+      if (noProjection || ! isOlder(parsedStack,lastModified)) {
           csiOutOfDate = true;
           emit gui->messageSig(LOG_DEBUG,QString("CSI image out of date %1.").arg(QFileInfo(pngName).fileName()));
           if (! csi.remove()) {
@@ -842,6 +845,16 @@ void Step::createOutlineMask(
   if (outlineParts.isEmpty() || Gui::exportingObjects() || Gui::m_partListCSIFile)
     return;
 
+  outlineMask = renderOutlineMask(addLine, csiParts, outlineParts, "outline", _meta);
+}
+
+QImage Step::renderOutlineMask(
+    QString      const &addLine,
+    QStringList  const &csiParts,
+    QStringList  const &outlineParts,
+    QString      const &suffix,
+    Meta               &_meta)
+{
   QCryptographicHash hash(QCryptographicHash::Sha1);
   QSet<QString> written;
   QStringList remaining = outlineParts;
@@ -857,12 +870,11 @@ void Step::createOutlineMask(
 
   // the image is kept until the assembly image changes
   const QString key(hash.result().toHex());
-  const QString maskName = QString("%1/%2/%3_outline.png")
-      .arg(QDir::currentPath(), Paths::assemDir, QFileInfo(pngName).completeBaseName());
+  const QString maskName = QString("%1/%2/%3_%4.png")
+      .arg(QDir::currentPath(), Paths::assemDir, QFileInfo(pngName).completeBaseName(), suffix);
   const QImage saved(maskName);
   if (! saved.isNull() && saved.text("Key") == key) {
-    outlineMask = saved;
-    return;
+    return saved;
   }
 
   // same camera settings as the assembly image, but nothing that changes colours
@@ -883,14 +895,50 @@ void Step::createOutlineMask(
   if (csiStepMeta.cameraAngles.customViewpoint() || rotStepMeta.value().type.toUpper() != QLatin1String("ABS"))
     cameraAngles.setValues(csiStepMeta.cameraAngles.value(0),csiStepMeta.cameraAngles.value(1));
 
-  outlineMask = SubmodelRender::mask(this,addLine,parts,top.modelName,cameraAngles,meta,
+  QImage mask = SubmodelRender::mask(this,addLine,parts,top.modelName,cameraAngles,meta,
                                      calledOut ? NTypeCalledOut : multiStep ? NTypeMultiStep : NTypeDefault);
-  if (outlineMask.isNull()) {
-    emit gui->messageSig(LOG_ERROR,QObject::tr("Cannot render the outline of the submodels in %1.").arg(top.modelName));
-    return;
+  if (mask.isNull()) {
+    emit gui->messageSig(LOG_ERROR,QObject::tr("Cannot render the outline of parts in %1.").arg(top.modelName));
+    return mask;
   }
-  outlineMask.setText("Key",key);
-  outlineMask.save(maskName);
+  mask.setText("Key",key);
+  mask.save(maskName);
+  return mask;
+}
+
+void Step::createPartMarks(
+    QString           const &addLine,
+    QStringList       const &csiParts,
+    QVector<PartMark> const &marks,
+    Meta                    &meta)
+{
+  partMarks.clear();
+  if (marks.isEmpty() || Gui::exportingObjects() || Gui::m_partListCSIFile)
+    return;
+
+  // rotated and centered like the parts of the assembly image
+  FloatPairMeta cameraAngles;
+  QStringList rotated = csiParts;
+  renderer->rotateParts(addLine, rotStepMeta, rotated, cameraAngles, false/*applyCA*/);
+  const double unit = 1000.0;
+  QStringList axes;
+  for (const char *position : { "0 0 0", "1000 0 0", "0 1000 0", "0 0 1000" })
+    axes << QString("1 0 %1 1 0 0 0 1 0 0 0 1 axis.dat").arg(position);
+  renderer->rotateParts(addLine, rotStepMeta, axes, cameraAngles, false/*applyCA*/);
+  const auto coordinate = [] (const QString &line, int axis) { return SubmodelPages::tokens(line).value(2 + axis).toDouble(); };
+
+  for (PartMark mark : marks) {
+    const int index = int(csiParts.lastIndexOf(mark.shiftedLine));
+    if (index < 0)
+      continue;
+    for (int i = 0; i < 3; i++) {
+      mark.position[i] = coordinate(rotated[index], i);
+      for (int axis = 0; axis < 3; axis++)
+        mark.axes[axis][i] = (coordinate(axes[axis + 1], i) - coordinate(axes[0], i)) / unit;
+    }
+    mark.mask = renderOutlineMask(addLine, csiParts, QStringList(mark.shiftedLine), QString("part%1").arg(partMarks.size() + 1), meta);
+    partMarks << mark;
+  }
 }
 
 /* Add the outline of the submodels to the assembly image */
@@ -911,6 +959,13 @@ void Step::addOutline(Meta *meta)
           OutlineItem *outline = new OutlineItem(QPixmap::fromImage(image),csiItem);
           outline->setPos(offset);
       }
+  }
+
+  if (! partMarks.isEmpty() && ! csiPixmap.isNull()) {
+      const float dpi = resolutionType() == DPI ? resolution() : resolution()*2.54f;
+      PartMarks::addToAssembly(csiItem, partMarks,
+                               LDrawColor::color(meta->LPub.submodelOutline.color.value()),
+                               qreal(meta->LPub.submodelOutline.thickness.value()*dpi/25.4f));
   }
 }
 

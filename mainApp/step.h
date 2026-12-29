@@ -43,6 +43,7 @@
 #include "pagepointer.h"
 #include "submodelitem.h"
 #include "rotateiconitem.h"
+#include "partmarks.h"
 
 class Meta;
 class Callout;
@@ -71,6 +72,7 @@ class Step : public AbstractRangeElement
     Placement             csiPlacement;
     QPixmap               csiPixmap;
     QImage                outlineMask;      // area of the submodels to outline in the assembly image
+    QVector<PartMark>     partMarks;        // parts that are highlighted or moved aside
     RotateIconMeta        rotateIconMeta;
     RotateIconItem        rotateIcon;
     UnitsMeta             stepSize;
@@ -171,6 +173,19 @@ class Step : public AbstractRangeElement
            QStringList  const &outlineParts,
            Meta               &meta);
     void addOutline(Meta *meta);
+
+    // Render the areas of parts that are highlighted or moved aside, csiParts has their new positions
+    void createPartMarks(
+           QString           const &addLine,
+           QStringList       const &csiParts,
+           QVector<PartMark> const &marks,
+           Meta                    &meta);
+    QImage renderOutlineMask(
+           QString      const &addLine,
+           QStringList  const &csiParts,
+           QStringList  const &outlineParts,
+           QString      const &suffix,
+           Meta               &meta);
 
     QStringList configureModelStep(
         const QStringList &csiParts,

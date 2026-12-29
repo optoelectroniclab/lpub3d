@@ -56,6 +56,7 @@
 #include "lc_model.h"
 #include "lc_view.h"
 #include "camera.h"
+#include "partmarks.h"
 #include "lc_qhtmldialog.h"
 #include "lc_partselectionwidget.h"
 
@@ -3507,6 +3508,25 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
             {
                 QImage RenderedImage;
                 QRect Bounds;
+                lcMatrix44 WorldViewProjection;
+            };
+
+            auto GetWorldViewProjection = [&ImageView](const QImage& RenderedImage)
+            {
+                const lcCamera* ImageCamera = ImageView->GetCamera();
+                const float Aspect = float(RenderedImage.width()) / float(RenderedImage.height());
+                lcMatrix44 Projection;
+                if (ImageCamera->IsOrtho())
+                {
+                    const float OrthoHeight = ImageCamera->GetOrthoHeight() / 2.0f;
+                    const float OrthoWidth  = OrthoHeight * Aspect;
+                    Projection = lcMatrix44Ortho(-OrthoWidth, OrthoWidth, -OrthoHeight, OrthoHeight, ImageCamera->m_zNear, ImageCamera->m_zFar * 4);
+                }
+                else
+                {
+                    Projection = lcMatrix44Perspective(ImageCamera->m_fovy, Aspect, ImageCamera->m_zNear, ImageCamera->m_zFar);
+                }
+                return lcMul(ImageCamera->mWorldView, Projection);
             };
             NativeImage Image;
 
@@ -3515,6 +3535,7 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
             ImageView->OnDraw();
 
             Image.RenderedImage = ImageView->GetRenderImage();
+            Image.WorldViewProjection = GetWorldViewProjection(Image.RenderedImage);
 
             ImageView->EndRenderToImage();
 
@@ -3602,6 +3623,7 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
                     ImageView->OnDraw();
                     NativeImage Larger;
                     Larger.RenderedImage = ImageView->GetRenderImage();
+                    Larger.WorldViewProjection = GetWorldViewProjection(Larger.RenderedImage);
                     ImageView->EndRenderToImage();
                     ActiveModel->SetTemporaryStep(CurrentStep);
                     if (!ActiveModel->IsActive())
@@ -3619,6 +3641,11 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
 
             if (Writer.format().isEmpty())
                 Writer.setFormat("PNG");
+
+            // to find single parts in the image
+            if (O->ImageType == Options::CSI && Writer.supportsOption(QImageIOHandler::Description))
+                Writer.setText(PartMarks::TextKey, PartMarks::Projection::text(Image.WorldViewProjection, Image.RenderedImage.width(),
+                                                                               Image.RenderedImage.height(), Image.Bounds.topLeft()));
 
             if (!Writer.write(QImage(Image.RenderedImage.copy(Image.Bounds))))
             {

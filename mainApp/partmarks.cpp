@@ -1,0 +1,579 @@
+/****************************************************************************
+**
+** This file may be used under the terms of the GNU General Public
+** License version 2.0 as published by the Free Software Foundation
+** and appearing in the file LICENSE.GPL included in the packaging of
+** this file.
+**
+****************************************************************************/
+
+
+#include "partmarks.h"
+
+#include <QAction>
+#include <QCursor>
+#include <QGraphicsItem>
+#include <QGraphicsSceneContextMenuEvent>
+#include <QGraphicsSceneMouseEvent>
+#include <QImageReader>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QPainter>
+#include <QPainterPath>
+#include <QBitmap>
+#include <QRegularExpression>
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+
+#include "lc_global.h"
+#include "lc_math.h"
+#include "lc_application.h"
+#include "lc_mainwindow.h"
+#include "lc_model.h"
+#include "object.h"
+#include "piece.h"
+#include "pieceinf.h"
+#include "project.h"
+
+#include "lpub.h"
+#include "step.h"
+#include "csiitem.h"
+#include "imageoutline.h"
+#include "submodelpages.h"
+
+namespace
+{
+
+const char FrameMeta[]  = "PART_FRAME";
+const char OffsetMeta[] = "PART_OFFSET";
+
+/* two bricks up, the y axis points down */
+const double DefaultOffset[3] = { 0.0, -48.0, 0.0 };
+
+/* offsets are multiples of half a plate */
+const double Grid = 4.0;
+
+QString number(double value)
+{
+    return QString::number(qRound64(value * 1000.0) / 1000.0);
+}
+
+qreal length(const QPointF &point)
+{
+    return std::hypot(point.x(), point.y());
+}
+
+/* Arrow with a light border. The coordinates are those of the assembly image. */
+class ArrowItem : public QGraphicsItem
+{
+public:
+    ArrowItem(const QColor &color, qreal thickness, QGraphicsItem *parent)
+        : QGraphicsItem(parent), mColor(color), mThickness(std::max<qreal>(1.5, thickness))
+    {
+        setAcceptedMouseButtons(Qt::NoButton);
+    }
+
+    void setLine(const QPointF &from, const QPointF &to)
+    {
+        prepareGeometryChange();
+        mPath = QPainterPath();
+        const qreal distance = length(to - from);
+        if (distance < 1.0)
+            return;
+        const QPointF along  = (to - from) / distance;
+        const QPointF across(-along.y(), along.x());
+        const qreal head = std::min(distance * 0.6, mThickness * 5.0);
+        const QPointF neck = to - along * head;
+        const qreal half = mThickness / 2.0, wide = head * 0.42;
+        mPath.moveTo(from + across * half);
+        mPath.lineTo(neck + across * half);
+        mPath.lineTo(neck + across * wide);
+        mPath.lineTo(to);
+        mPath.lineTo(neck - across * wide);
+        mPath.lineTo(neck - across * half);
+        mPath.lineTo(from - across * half);
+        mPath.closeSubpath();
+    }
+
+    QRectF boundingRect() const override
+    {
+        const qreal margin = mThickness + 1.0;
+        return mPath.boundingRect().adjusted(-margin, -margin, margin, margin);
+    }
+
+    QPainterPath shape() const override { return QPainterPath(); }
+
+    void paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *) override
+    {
+        if (mPath.isEmpty())
+            return;
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->strokePath(mPath, QPen(QColor(255, 255, 255, 220), mThickness * 0.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter->fillPath(mPath, mColor);
+    }
+
+private:
+    QColor       mColor;
+    qreal        mThickness;
+    QPainterPath mPath;
+};
+
+/* The area of a part that was moved aside. It is dragged along the axes of the model. */
+class HandleItem : public QGraphicsItem
+{
+public:
+    HandleItem(const PartMark &mark, const PartMarks::Projection &projection, const QImage &mask,
+               const QPixmap &assembly, ArrowItem *arrow, CsiItem *parent)
+        : QGraphicsItem(parent), mMark(mark), mProjection(projection), mMask(mask), mAssembly(assembly), mArrow(arrow)
+    {
+        // a coarse shape is sufficient for the mouse
+        const int factor = 4;
+        const QImage small = mask.scaled(mask.width() / factor + 1, mask.height() / factor + 1, Qt::IgnoreAspectRatio,
+                                         Qt::SmoothTransformation);
+        QImage bits(small.size(), QImage::Format_MonoLSB);
+        bits.setColorTable({ qRgb(255, 255, 255), qRgb(0, 0, 0) });    // black is inside
+        bits.fill(0);
+        for (int y = 0; y < small.height(); y++)
+            for (int x = 0; x < small.width(); x++)
+                if (qGray(small.pixel(x, y)) > 60)
+                    bits.setPixel(x, y, 1);
+        QPainterPath path;
+        path.addRegion(QRegion(QBitmap::fromImage(bits)));
+        mShape = QTransform::fromScale(qreal(mask.width()) / small.width(), qreal(mask.height()) / small.height()).map(path);
+        mArea = mShape.boundingRect();
+
+        // the arrow ends where the center of the part would be
+        double nominal[3];
+        moved(nominal, -mMark.offset[0], -mMark.offset[1], -mMark.offset[2]);
+        mTip = mArea.center() + mProjection.map(nominal) - mProjection.map(mMark.position);
+        updateArrow(QPointF());
+
+        setAcceptedMouseButtons(Qt::LeftButton);
+        setFlag(QGraphicsItem::ItemIsFocusable, true);
+        setCursor(Qt::SizeAllCursor);
+        setToolTip(QObject::tr("Part moved aside - drag to move it along an axis, Del puts it back"));
+    }
+
+    QRectF boundingRect() const override { return mArea; }
+    QPainterPath shape() const override { return mShape; }
+    void paint(QPainter *, const QStyleOptionGraphicsItem *, QWidget *) override {}
+
+protected:
+    void mousePressEvent(QGraphicsSceneMouseEvent *event) override
+    {
+        event->accept();
+        setFocus(Qt::MouseFocusReason);
+        mSteps = 0;
+    }
+
+    void mouseMoveEvent(QGraphicsSceneMouseEvent *event) override
+    {
+        const QPointF distance = event->pos() - event->buttonDownPos(Qt::LeftButton);
+
+        // the axis with the direction in the image that fits best
+        mSteps = 0;
+        QPointF shift;
+        qreal best = 0.0;
+        for (int axis = 0; axis < 3; axis++) {
+            const QPointF step = image(axis, 1);
+            const qreal size = length(step);
+            if (size < 0.05)    // points to the viewer
+                continue;
+            const qreal along = QPointF::dotProduct(distance, step) / size;
+            if (std::abs(along) > best) {
+                best   = std::abs(along);
+                mAxis  = axis;
+                mSteps = qRound(along / size);
+                shift  = image(axis, mSteps);
+            }
+        }
+
+        if (!mGhost) {
+            QImage part = mAssembly.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            QPainter painter(&part);
+            painter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+            QImage alpha = mMask.convertToFormat(QImage::Format_Grayscale8);
+            alpha.reinterpretAsFormat(QImage::Format_Alpha8);
+            painter.drawImage(0, 0, alpha);
+            painter.end();
+            mGhost = new QGraphicsPixmapItem(QPixmap::fromImage(part), parentItem());
+            mGhost->setAcceptedMouseButtons(Qt::NoButton);
+            mGhost->setOpacity(0.75);
+        }
+        mGhost->setPos(shift);
+        updateArrow(shift);
+    }
+
+    void mouseReleaseEvent(QGraphicsSceneMouseEvent *) override
+    {
+        if (!mSteps)
+            return;
+        PartMark mark = mMark;
+        mark.offset[mAxis] += mSteps * Grid;
+        mSteps = 0;
+        PartMarks::write({ mark }, "MovePartAside");  // the page is redrawn, do not touch this item anymore
+    }
+
+    void mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) override
+    {
+        event->ignore();        // rotate the assembly
+    }
+
+    void contextMenuEvent(QGraphicsSceneContextMenuEvent *event) override
+    {
+        event->ignore();        // menu of the assembly
+    }
+
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
+        if (event->key() != Qt::Key_Delete || modifiers != Qt::NoModifier) {
+            event->ignore();
+            return;
+        }
+        event->accept();
+        PartMark mark = mMark;
+        std::fill(mark.offset, mark.offset + 3, 0.0);
+        PartMarks::write({ mark }, "MovePartBack");   // the page is redrawn, do not touch this item anymore
+    }
+
+private:
+    /* the position of the part, moved along the axes of the model */
+    void moved(double result[3], double x, double y, double z) const
+    {
+        for (int i = 0; i < 3; i++)
+            result[i] = mMark.position[i] + x * mMark.axes[0][i] + y * mMark.axes[1][i] + z * mMark.axes[2][i];
+    }
+
+    /* movement in the image for steps of the grid along an axis */
+    QPointF image(int axis, int steps) const
+    {
+        double to[3], by[3] = { 0.0, 0.0, 0.0 };
+        by[axis] = steps * Grid;
+        moved(to, by[0], by[1], by[2]);
+        return mProjection.map(to) - mProjection.map(mMark.position);
+    }
+
+    /* from the edge of the part to its place */
+    void updateArrow(const QPointF &shift)
+    {
+        const QPointF center = mArea.center() + shift;
+        const QPointF way = mTip - center;
+        QPointF start = center;
+        for (int i = 100; i > 0; i--) {
+            const QPointF point = center + way * i / 100.0;
+            if (mShape.contains(point - shift)) {
+                start = point;
+                break;
+            }
+        }
+        // the part covers its place in the image, or nearly
+        if (length(mTip - start) < 12.0)
+            start = center;
+        mArrow->setLine(start, mTip);
+    }
+
+    PartMark              mMark;
+    PartMarks::Projection mProjection;
+    QImage                mMask;
+    QPixmap               mAssembly;
+    ArrowItem            *mArrow;
+    QGraphicsPixmapItem  *mGhost = nullptr;
+    QPainterPath          mShape;
+    QRectF                mArea;
+    QPointF               mTip;
+    int                   mAxis  = 0;
+    int                   mSteps = 0;
+};
+
+/* image without mouse functions */
+class FrameItem : public QGraphicsPixmapItem
+{
+public:
+    FrameItem(const QPixmap &pixmap, QGraphicsItem *parent) : QGraphicsPixmapItem(pixmap, parent)
+    {
+        setAcceptedMouseButtons(Qt::NoButton);
+    }
+    QPainterPath shape() const override { return QPainterPath(); }
+};
+
+QAction *frameAction  = nullptr;
+QAction *offsetAction = nullptr;
+Where    menuPart;
+
+/* the part of the 3D viewer at this position of the image */
+const lcPiece *pieceAt(const PartMarks::Projection &projection, const QPointF &position)
+{
+    const lcModel *model = gMainWindow ? gMainWindow->GetActiveModel() : nullptr;
+    if (!model || !projection.isValid())
+        return nullptr;
+    lcObjectRayTest test;
+    test.ViewCamera     = nullptr;
+    test.PiecesOnly     = true;
+    test.IgnoreSelected = false;
+    projection.ray(position, test.Start, test.End);
+    model->RayTest(test);
+    return static_cast<const lcPiece *>(test.ObjectSection.Object);
+}
+
+/* the line of the part in the model file, -1 if this is not certain */
+int partLine(Step *step, const lcPiece *piece)
+{
+    const int index = piece->GetLineTypeIndex();
+    const int line = index < 0 ? -1 : step->getLineTypeRelativeIndex(index);
+    if (line < 0)
+        return -1;
+    static const QRegularExpression folder("[\\\\/]");
+    const QString fileName = SubmodelPages::tokens(gui->readLine(Where(step->topOfStep().modelName, line))).value(14).section(folder, -1);
+    const QString pieceName = QString::fromLatin1(piece->mPieceInfo->mFileName).section(folder, -1);
+    // a part with another colour can have a suffix
+    return fileName.isEmpty() || !pieceName.startsWith(fileName.section('.', 0, -2), Qt::CaseInsensitive) ? -1 : line;
+}
+
+} // namespace
+
+/****************************************************************************
+ * Projection
+ ***************************************************************************/
+
+QString PartMarks::Projection::text(const lcMatrix44 &worldViewProjection, int width, int height, const QPoint &topLeft)
+{
+    QStringList values;
+    for (int row = 0; row < 4; row++)
+        for (int column = 0; column < 4; column++)
+            values << QString::number(double(worldViewProjection.r[row][column]), 'g', 9);
+    values << QString::number(width) << QString::number(height) << QString::number(topLeft.x()) << QString::number(topLeft.y());
+    return values.join(' ');
+}
+
+PartMarks::Projection PartMarks::Projection::read(const QString &imageFile)
+{
+    Projection result;
+    const QStringList values = QImageReader(imageFile).text(TextKey).split(' ', Qt::SkipEmptyParts);
+    if (values.size() != 20)
+        return result;
+    for (int i = 0; i < 16; i++)
+        result.mMatrix[i] = values[i].toFloat();
+    result.mSize    = QSizeF(values[16].toDouble(), values[17].toDouble());
+    result.mTopLeft = QPointF(values[18].toDouble(), values[19].toDouble());
+    result.mValid   = !result.mSize.isEmpty();
+    return result;
+}
+
+QPointF PartMarks::Projection::map(const double point[3]) const
+{
+    const lcVector3 p = lcVector3LDrawToLeoCAD(lcVector3(float(point[0]), float(point[1]), float(point[2])));
+    double h[4];
+    for (int i = 0; i < 4; i++)
+        h[i] = double(p[0]) * mMatrix[i] + double(p[1]) * mMatrix[4 + i] + double(p[2]) * mMatrix[8 + i] + mMatrix[12 + i];
+    if (std::abs(h[3]) < 1e-9)
+        return QPointF();
+    return QPointF((h[0] / h[3] + 1.0) / 2.0 * mSize.width(), (1.0 - h[1] / h[3]) / 2.0 * mSize.height()) - mTopLeft;
+}
+
+void PartMarks::Projection::ray(const QPointF &pixel, lcVector3 &start, lcVector3 &end) const
+{
+    lcMatrix44 matrix;
+    for (int i = 0; i < 16; i++)
+        matrix.r[i / 4][i % 4] = mMatrix[i];
+    const lcMatrix44 inverse = lcMatrix44Inverse(matrix);
+    const QPointF position = pixel + mTopLeft;
+    const float x = float(position.x() / mSize.width() * 2.0 - 1.0);
+    const float y = float(1.0 - position.y() / mSize.height() * 2.0);
+    const auto point = [&] (float depth) {
+        const lcVector4 p = lcMul4(lcVector4(x, y, depth, 1.0f), inverse);
+        return lcVector3(p[0] / p[3], p[1] / p[3], p[2] / p[3]);
+    };
+    start = point(-1.0f);
+    end   = point(1.0f);
+}
+
+/****************************************************************************
+ * Settings in the model file
+ ***************************************************************************/
+
+bool PartMarks::isMarkLine(const QString &line)
+{
+    if (!line.contains(QLatin1String("PART_")))
+        return false;
+    const QStringList words = line.split(' ', Qt::SkipEmptyParts);
+    return words.value(0) == QLatin1String("0") &&
+            (words.value(1) == QLatin1String("!LPUB") || words.value(1) == QLatin1String("LPUB")) &&
+            (words.value(2) == QLatin1String(FrameMeta) || words.value(2) == QLatin1String(OffsetMeta));
+}
+
+PartMark PartMarks::read(const Where &partLine)
+{
+    PartMark mark;
+    mark.where = partLine;
+    for (int i = partLine.lineNumber - 1; i >= 0; i--) {
+        const QString line = lpub->ldrawFile.readLine(partLine.modelName, i);
+        if (!isMarkLine(line))
+            break;
+        const QStringList words = line.split(' ', Qt::SkipEmptyParts);
+        if (words[2] == QLatin1String(FrameMeta))
+            mark.frame = words.value(3) == QLatin1String("TRUE");
+        else
+            for (int axis = 0; axis < 3; axis++) {
+                const double value = words.value(3 + axis).toDouble();
+                mark.offset[axis] = std::isfinite(value) ? value : 0.0;
+            }
+    }
+    return mark;
+}
+
+void PartMarks::write(QVector<PartMark> marks, const QString &undoName)
+{
+    // from bottom to top, then the lines above keep their numbers
+    std::sort(marks.begin(), marks.end(), [] (const PartMark &a, const PartMark &b) { return a.where.lineNumber > b.where.lineNumber; });
+    gui->beginMacro(undoName);
+    for (const PartMark &mark : marks) {
+        int line = mark.where.lineNumber;
+        while (line > 0 && isMarkLine(lpub->ldrawFile.readLine(mark.where.modelName, line - 1)))
+            gui->deleteLine(Where(mark.where.modelName, --line));
+        const Where here(mark.where.modelName, line);
+        if (mark.hasOffset())
+            gui->insertLine(here, QString("0 !LPUB %1 %2 %3 %4").arg(QLatin1String(OffsetMeta), number(mark.offset[0]),
+                                                                     number(mark.offset[1]), number(mark.offset[2])));
+        if (mark.frame)
+            gui->insertLine(here, QString("0 !LPUB %1 TRUE").arg(QLatin1String(FrameMeta)));
+    }
+    gui->endMacro();
+}
+
+QStringList PartMarks::shiftedParts(const QStringList &parts, QVector<PartMark> &marks)
+{
+    QStringList result = parts;
+    for (PartMark &mark : marks) {
+        mark.shiftedLine = mark.line;
+        if (!mark.hasOffset())
+            continue;
+        const int index = int(result.lastIndexOf(mark.line));   // the parts of this step are at the end
+        QStringList tokens = SubmodelPages::tokens(mark.line);
+        if (index < 0 || tokens.size() < 15)
+            continue;
+        for (int axis = 0; axis < 3; axis++)
+            tokens[2 + axis] = number(tokens[2 + axis].toDouble() + mark.offset[axis]);
+        mark.shiftedLine = tokens.join(' ');
+        result[index] = mark.shiftedLine;
+    }
+    return result;
+}
+
+void PartMarks::toggleFrame(const QVector<Where> &partLines)
+{
+    QVector<PartMark> marks;
+    bool all = true;
+    for (const Where &where : partLines) {
+        marks << read(where);
+        all = all && marks.last().frame;
+    }
+    for (PartMark &mark : marks)
+        mark.frame = !all;
+    if (!marks.isEmpty())
+        write(marks, "PartFrame");
+}
+
+void PartMarks::toggleOffset(const QVector<Where> &partLines)
+{
+    QVector<PartMark> marks;
+    bool all = true;
+    for (const Where &where : partLines) {
+        marks << read(where);
+        all = all && marks.last().hasOffset();
+    }
+    for (PartMark &mark : marks)
+        if (all || !mark.hasOffset())
+            for (int axis = 0; axis < 3; axis++)
+                mark.offset[axis] = all ? 0.0 : DefaultOffset[axis];
+    if (!marks.isEmpty())
+        write(marks, all ? "MovePartBack" : "MovePartAside");
+}
+
+/****************************************************************************
+ * Assembly image
+ ***************************************************************************/
+
+void PartMarks::addToAssembly(CsiItem *csiItem, const QVector<PartMark> &marks, const QColor &color, qreal thickness)
+{
+    const QPixmap assembly = csiItem->pixmap();
+    const Projection projection = Projection::read(csiItem->step->pngName);
+    for (const PartMark &mark : marks) {
+        if (mark.mask.isNull())
+            continue;
+        const QImage mask = mark.mask.size() == assembly.size() ? mark.mask : mark.mask.scaled(assembly.size());
+        if (mark.frame) {
+            QPoint position;
+            const QImage image = ImageOutline::outline(mask, color, thickness, position);
+            if (!image.isNull())
+                (new FrameItem(QPixmap::fromImage(image), csiItem))->setPos(position);
+        }
+        if (mark.hasOffset() && projection.isValid()) {
+            ArrowItem *arrow = new ArrowItem(color, thickness * 1.4, csiItem);
+            new HandleItem(mark, projection, mask, assembly, arrow, csiItem);
+        }
+    }
+}
+
+void PartMarks::addToMenu(QMenu &menu, CsiItem *csiItem, const QPointF &position)
+{
+    // actions of the menu that was shown before
+    delete frameAction;
+    delete offsetAction;
+    frameAction = offsetAction = nullptr;
+
+    Step *step = csiItem->step;
+    if (!step || step->displayStep != DT_DEFAULT)
+        return;
+    const Projection projection = Projection::read(step->pngName);
+    if (!projection.isValid() || lpub->viewerStepKey != step->viewerStepKey)
+        return;
+
+    // the parts are found in the model of the 3D viewer, it can still have another step or a part of the parts list
+    const auto isLoaded = [step] () {
+        Project *project = lcGetActiveProject();
+        return project && project->GetImageType() == static_cast<int>(Options::CSI) && project->GetStepKey() == step->viewerStepKey;
+    };
+    if (!isLoaded() && (!step->loadTheViewer() || !isLoaded()))
+        return;
+    const lcPiece *piece = pieceAt(projection, position);
+    if (!piece)
+        return;
+
+    const QString name = QString::fromLatin1(piece->mPieceInfo->m_strDescription).simplified();
+    const int line = partLine(step, piece);
+    const Where top = step->topOfStep(), bottom = step->bottomOfStep();
+    const bool possible = line >= top.lineNumber && line <= bottom.lineNumber;
+    menuPart = Where(top.modelName, line);
+    const PartMark mark = possible ? read(menuPart) : PartMark();
+
+    menu.addSeparator();
+    frameAction = new QAction(QObject::tr("Highlight %1 with a Frame").arg(name), gui);
+    frameAction->setCheckable(true);
+    frameAction->setChecked(mark.frame);
+    offsetAction = new QAction(QObject::tr("Move %1 Aside with an Arrow").arg(name), gui);
+    offsetAction->setCheckable(true);
+    offsetAction->setChecked(mark.hasOffset());
+    for (QAction *action : { frameAction, offsetAction }) {
+        action->setEnabled(possible);
+        action->setStatusTip(!possible ? QObject::tr("Only parts that are added in this step can be highlighted")
+                             : action == frameAction ? QObject::tr("Show a frame around this part in this step")
+                             : QObject::tr("Show this part away from its place in this step, drag it with the mouse to move it"));
+        action->setToolTip(action->statusTip());
+        menu.addAction(action);
+    }
+    menu.setToolTipsVisible(true);
+    menu.addSeparator();
+}
+
+bool PartMarks::trigger(QAction *action)
+{
+    if (!action || (action != frameAction && action != offsetAction))
+        return false;
+    if (action == frameAction)
+        toggleFrame({ menuPart });
+    else
+        toggleOffset({ menuPart });
+    return true;
+}

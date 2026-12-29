@@ -909,6 +909,10 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
     gui->enableVisualBuildModActions();
 
+    // the parts are found in the model of the 3D viewer
+    if (!isAssembledImage())
+        PartMarks::addToMenu(menu,this,mapFromScene(event->scenePos()));
+
     QAction *applyBuildModAction       = nullptr;
     QAction *removeBuildModAction      = nullptr;
     QAction *deleteBuildModAction      = nullptr;
@@ -960,7 +964,7 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     QAction *selectedAction            = menu.exec(event->screenPos());
 
     if ( ! selectedAction || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction) ||
-         StepCamera::trigger(selectedAction,this) ) {
+         StepCamera::trigger(selectedAction,this) || PartMarks::trigger(selectedAction) ) {
         return;
     }
 

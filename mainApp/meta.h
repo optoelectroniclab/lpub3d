@@ -3914,6 +3914,8 @@ public:
   StringMeta           include;
   StringMeta           submodelPages;
   SubmodelOutlineMeta  submodelOutline;
+  StringListMeta       partFrame;       // see partmarks.h
+  StringListMeta       partOffset;
   NoStepMeta           nostep;
   FadeStepsMeta        fadeSteps;
   HighlightStepMeta    highlightStep;

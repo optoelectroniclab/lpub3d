@@ -23,11 +23,15 @@
 
 #include "lpub.h"
 #include "step.h"
+#include "partmarks.h"
 
 namespace
 {
 
 enum Target { PreviousStep, NextStep, NewStep, NumTargets };
+
+// frame, moved aside
+QAction *markActions[2] = {};
 
 QAction *actions[NumTargets] = { nullptr, nullptr, nullptr };
 
@@ -144,7 +148,9 @@ QVector<Segment> findSegments(const QStringList &lines, const QSet<int> &selecte
             segment.items << item;
             prefix = -1;
         } else if (words.value(0) == "0" && words.value(1) == "MLCAD" && words.value(2) == "BTG") {
-            prefix = i;
+            prefix = prefix < 0 ? i : prefix;
+        } else if (PartMarks::isMarkLine(lines[i])) {
+            prefix = prefix < 0 ? i : prefix;
         } else {
             prefix = -1;
         }
@@ -195,6 +201,21 @@ QSet<int> selectedPartLines(QString &modelName)
         if (fileName.isEmpty() || !pieceName.startsWith(fileName.section('.', 0, -2), Qt::CaseInsensitive))
             return QSet<int>();
         result << line;
+    }
+    return result;
+}
+
+/* the selected parts, empty if one of them is not added in this step */
+QVector<Where> selectedPartsOfStep()
+{
+    QVector<Where> result;
+    QString modelName;
+    const QSet<int> lines = selectedPartLines(modelName);
+    for (int line : lines) {
+        const Step *step = lpub->currentStep;
+        if (line < step->top.lineNumber || line > step->bottom.lineNumber)
+            return QVector<Where>();
+        result << Where(modelName, line);
     }
     return result;
 }
@@ -351,6 +372,14 @@ void StepParts::createActions()
         // the page and the 3D viewer are updated, so the menu of the viewer has to be closed before
         QObject::connect(actions[i], &QAction::triggered, gui, [i] () { apply(Target(i)); }, Qt::QueuedConnection);
     }
+    markActions[0] = new QAction(QObject::tr("Highlight with a Frame"), gui);
+    markActions[0]->setObjectName("partFrameAct");
+    markActions[1] = new QAction(QObject::tr("Move Aside with an Arrow"), gui);
+    markActions[1]->setObjectName("partOffsetAct");
+    for (QAction *action : markActions)
+        action->setCheckable(true);
+    QObject::connect(markActions[0], &QAction::triggered, gui, [] () { PartMarks::toggleFrame(selectedPartsOfStep()); }, Qt::QueuedConnection);
+    QObject::connect(markActions[1], &QAction::triggered, gui, [] () { PartMarks::toggleOffset(selectedPartsOfStep()); }, Qt::QueuedConnection);
 }
 
 void StepParts::addToMenu(QMenu *menu)
@@ -366,6 +395,24 @@ void StepParts::addToMenu(QMenu *menu)
         actions[i]->setStatusTip(change.problem.isEmpty() ? tips[i] : change.problem);
         actions[i]->setToolTip(actions[i]->statusTip());
         menu->addAction(actions[i]);
+    }
+
+    const QVector<Where> parts = selectedPartsOfStep();
+    bool frame = !parts.isEmpty(), offset = frame;
+    for (const Where &part : parts) {
+        const PartMark mark = PartMarks::read(part);
+        frame  = frame && mark.frame;
+        offset = offset && mark.hasOffset();
+    }
+    markActions[0]->setChecked(frame);
+    markActions[1]->setChecked(offset);
+    for (int i = 0; i < 2; i++) {
+        markActions[i]->setEnabled(!parts.isEmpty());
+        markActions[i]->setStatusTip(parts.isEmpty() ? QObject::tr("Select parts that are added in this step first")
+                                     : i ? QObject::tr("Show the selected parts away from their place in the image of this step")
+                                         : QObject::tr("Show a frame around each selected part in the image of this step"));
+        markActions[i]->setToolTip(markActions[i]->statusTip());
+        menu->addAction(markActions[i]);
     }
     menu->setToolTipsVisible(true);
     menu->addSeparator();

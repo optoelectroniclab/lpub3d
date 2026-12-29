@@ -812,7 +812,7 @@ void LDrawFile::updateSubmodelPlacements()
 // if the content of the steps has changed, not for settings like the position of an object.
 static bool changesSteps(const QString &line)
 {
-  static const QRegularExpression rx("^\\s*([1-5]\\s|0\\s+(STEP|ROTSTEP)\\b)");
+  static const QRegularExpression rx("^\\s*([1-5]\\s|0\\s+(STEP|ROTSTEP|!?LPUB\\s+PART_OFFSET)\\b)");
   return line.contains(rx);
 }
 

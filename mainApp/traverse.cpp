@@ -461,6 +461,7 @@ int Gui::drawPage(
     const bool inAssembledCallout = opts.assembledCallout; // opts changes when this step has a callout
     bool     outlineSubmodel = false;       // between CALLOUT BEGIN HIGHLIGHT and END
     QStringList outlineParts;               // lines of the submodels to outline in the assembly image
+    QVector<PartMark> partMarks;            // parts to highlight or to move aside in the assembly image
     int      countInstances  = steps->meta.LPub.countInstance.value();
 
     // Build mod update flags
@@ -822,6 +823,11 @@ int Gui::drawPage(
                     partsAdded = true;
                     if (outlineSubmodel)
                         outlineParts << line;
+                    PartMark partMark = PartMarks::read(opts.current);
+                    if (partMark.isSet()) {
+                        partMark.line = line;
+                        partMarks << partMark;
+                    }
                 }
 
                 /* since we have a part usage, we have a valid STEP */
@@ -2670,7 +2676,12 @@ int Gui::drawPage(
                             if (buildModActionMeta.action())
                                 step->buildModActionMeta = buildModActionMeta;
 
-                            configuredCsiParts = step->configureModelStep(opts.csiParts, topOfStep);
+                            // only in this step, opts.csiParts is also used for the next ones
+                            const QStringList assemblyParts = PartMarks::shiftedParts(opts.csiParts, partMarks);
+                            for (const PartMark &partMark : partMarks)
+                                outlineParts.replaceInStrings(partMark.line, partMark.shiftedLine);
+
+                            configuredCsiParts = step->configureModelStep(assemblyParts, topOfStep);
 
                             returnValue = static_cast<TraverseRc>(step->createCsi(opts.isMirrored ? addLine : QLatin1String("1 color 0 0 0 1 0 0 0 1 0 0 0 1 foo.ldr"),
                                                                                   configuredCsiParts,
@@ -2681,8 +2692,10 @@ int Gui::drawPage(
                                 return returnValue;
                             }
 
-                            step->createOutlineMask(opts.isMirrored ? addLine : QLatin1String("1 color 0 0 0 1 0 0 0 1 0 0 0 1 foo.ldr"), opts.csiParts, outlineParts, steps->meta);
+                            step->createOutlineMask(opts.isMirrored ? addLine : QLatin1String("1 color 0 0 0 1 0 0 0 1 0 0 0 1 foo.ldr"), assemblyParts, outlineParts, steps->meta);
                             outlineParts.clear();
+                            step->createPartMarks(opts.isMirrored ? addLine : QLatin1String("1 color 0 0 0 1 0 0 0 1 0 0 0 1 foo.ldr"), assemblyParts, partMarks, steps->meta);
+                            partMarks.clear();
 
                             step->lightList = lightList;
 

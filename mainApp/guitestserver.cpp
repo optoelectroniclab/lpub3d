@@ -222,7 +222,15 @@ QString GuiTestServer::invoke(const QStringList &request, bool wait)
         bool valid = values.size() <= 5;
         for (int k = 0; valid && k < values.size(); k++) {
             QVariant value(values[k]);
-            valid = value.convert(QMetaType::fromName(types[k]));
+            if (types[k] == "QList<int>" || types[k] == "QVector<int>") {
+                // numbers separated by commas
+                QList<int> numbers;
+                for (const QString &number : values[k].split(',', Qt::SkipEmptyParts))
+                    numbers << number.toInt();
+                value = QVariant::fromValue(numbers);
+            } else {
+                valid = value.convert(QMetaType::fromName(types[k]));
+            }
             arguments << value;
         }
         if (!valid)
@@ -309,6 +317,11 @@ QString GuiTestServer::execute(const QStringList &request)
             QCoreApplication::postEvent(widget, new QMouseEvent(type, position, widget->mapToGlobal(position),
                                                                 button, buttons, modifiers));
         };
+        if (request.value(6) == "right") {
+            post(QEvent::MouseButtonPress, from, Qt::RightButton, Qt::RightButton);
+            post(QEvent::MouseButtonRelease, to, Qt::RightButton, Qt::NoButton);
+            return "ok";
+        }
         post(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
         const int steps = from == to ? 0 : 10;
         for (int i = 1; i <= steps; i++)

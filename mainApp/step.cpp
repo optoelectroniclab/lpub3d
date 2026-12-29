@@ -1384,16 +1384,28 @@ bool Step::loadTheViewer() {
     return true;
 }
 
+// The viewer counts the type 1 lines only, but the indexes can also have other lines of the
+// model, e.g. the LeoCAD settings at its top
+bool Step::isPartLine(int lineNumber) {
+    return gui->readLine(Where(topOfStep().modelName, lineNumber)).trimmed().startsWith("1 ");
+}
+
 int Step::getLineTypeRelativeIndex(int lineTypeIndx) {
-    if (lineTypeIndexes.size() > lineTypeIndx)
-        return lineTypeIndexes.at(lineTypeIndx);
+    int index = -1;
+    for (int i = 0; i < lineTypeIndexes.size(); ++i)
+        if (isPartLine(lineTypeIndexes.at(i)) && ++index == lineTypeIndx)
+            return lineTypeIndexes.at(i);
     return -1;
 }
 
 int Step::getLineTypeIndex(int relativeTypeIndx) {
-    for (int i = 0; i < lineTypeIndexes.size(); ++i)
+    int index = -1;
+    for (int i = 0; i < lineTypeIndexes.size(); ++i) {
+        if (isPartLine(lineTypeIndexes.at(i)))
+            ++index;
         if (lineTypeIndexes.at(i) == relativeTypeIndx)
-            return i;
+            return index;
+    }
     return -1;
 }
 

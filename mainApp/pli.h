@@ -165,6 +165,16 @@ class Step;
 class Steps;
 class Callout;
 
+// one possible arrangement of the parts in columns
+struct PliLayout
+{
+    int wideLimit  = 0; // parts that are wider than this are placed first, 0 if there is no limit
+    int constraint = 0; // height available for the columns
+    int columns    = 0;
+    int width      = 0;
+    int height     = 0;
+};
+
 class Pli : public Placement {
   private:
     static QCache<QString, QString> orientation;
@@ -176,7 +186,14 @@ class Pli : public Placement {
     ExcludedParts            excludedParts;      // this is a list of excluded parts;
     PliSubstituteParts       substituteParts;    // this is a list of substitute parts;
 
+    QVector<PliLayout>       layouts;            // all arrangements of the parts, see findLayouts()
+    QHash<QPair<PliPart*, PliPart*>, int> overlaps; // how far a part can be moved down into the part below it
+    int                      columnHeight;       // height that placePli has used for the columns
+
     int pageSizeP(Meta *, int which);
+    const QVector<PliLayout> &findLayouts();
+    PliLayout selectLayout(const ConstrainData &constrain);
+    void placeLayout(PliLayout &layout);
 
   public:
     PlacementType      parentRelativeType;
@@ -276,6 +293,8 @@ class Pli : public Placement {
     int  placePli(QList<QString> &, int, int, bool, bool, int&, int&, int&);
     void positionChildren(int height, qreal scaleX, qreal scaleY);
     int  addPli (int, QGraphicsItem *);
+    QMap<int, int> columnWidths(); // the possible numbers of columns, and how wide the parts list then is
+    QSizeF fixedSize() const;      // part of the size that does not depend on the scale of the parts
 
     void placeCols(QList<QString> &);
     bool initAnnotationString();
@@ -326,16 +345,19 @@ public:
   bool           positionChanged;
   QPointF        position;
 
-  // resize
-  Grabber       *grabber;
-  QPointF        point;
-  int            grabHeight;
-
-  // scale with the corner grabbers
-  Grabber       *cornerGrabbers[4];
-  QSizeF         resizeBaseSize;
-  QPointF        resizeAnchor;
+  // resize: the corners scale the parts list, the sides arrange the parts in more or fewer
+  // columns, the bottom changes the height of the columns
+  enum { NumGrabbers = 7 };
+  Grabber       *grabbers[NumGrabbers];
+  QRectF         resizeBase;         // before resizing, like all positions here relative to the parent
+  QRectF         resizePage;
+  QPointF        resizeAnchor;       // this point stays where it is
+  qreal          anchorFraction[2];  // position of the anchor on the parts list, 0 is left or top
+  bool           resizeOverflow[2];  // the parts list was larger than the page
   qreal          resizeScale;
+  int            grabHeight;
+  int            resizeColumns;
+  QMap<int, int> columnWidths;
 
   PliBackgroundItem(
     Pli           *_pli,
@@ -379,6 +401,11 @@ protected:
   bool mouseIsDown;
 
 private:
+  QRectF  pageRect() const;
+  qreal   placedFraction(int axis);
+  QPointF resizedPosition(const QSizeF &newSize) const;
+  void    showLayout();
+  void    storeSize(const QSizeF &newSize, bool storeConstrain, FloatMeta *scaleMeta);
 };
 
 //-----------------------------------------

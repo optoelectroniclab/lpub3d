@@ -130,6 +130,7 @@ class Step : public AbstractRangeElement
     Page  *page();
 
     bool loadTheViewer();
+    bool isPartLine(int lineNumber);
     int  getLineTypeRelativeIndex(int lineTypeIndx);
     int  getLineTypeIndex(int relativeTypeIndx);
 

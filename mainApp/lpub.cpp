@@ -56,6 +56,7 @@
 #include "ranges_element.h"
 #include "updatecheck.h"
 #include "step.h"
+#include "stepparts.h"
 #include "texteditdialog.h"
 #include "stickerparts.h"
 #include "blenderpreferences.h"
@@ -3778,6 +3779,7 @@ void Gui::initialize()
   emit Application::instance()->splashMsgSig(tr("90% - %1 widgets loading...").arg(VER_PRODUCTNAME_STR));
 
   createActions();
+  StepParts::createActions();
   createMenus();
   createToolBars();
   createStatusBar();

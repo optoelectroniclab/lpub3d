@@ -1635,13 +1635,19 @@ int Pli::placePli(
 
   pliCols = 0;
 
+  QVector<PliPart *> ordered;
+  ordered.reserve(keys.size());
+  for (const QString &key : keys)
+      ordered << parts[key];
+
   pliWidth = 0;
   pliHeight = 0;
+  columnHeight = 0;
 
   for (int i = 0; i < keys.size(); i++) {
-      parts[keys[i]]->placed = false;
-      if (parts[keys[i]]->height > yConstraint) {
-          yConstraint = parts[keys[i]]->height;
+      ordered[i]->placed = false;
+      if (ordered[i]->height > yConstraint) {
+          yConstraint = ordered[i]->height;
           // return -2;
       }
   }
@@ -1654,8 +1660,7 @@ int Pli::placePli(
       PliPart *part = nullptr;
 
       for (i = 0; i < keys.size(); i++) {
-          QString key = keys[i];
-          part = parts[key];
+          part = ordered[i];
           if ( ! part->placed && left + part->width < xConstraint) {
               break;
           }
@@ -1667,7 +1672,7 @@ int Pli::placePli(
 
       /* Start new col */
 
-      PliPart *prevPart = parts[keys[i]];
+      PliPart *prevPart = ordered[i];
 
       pliCols++;
 
@@ -1695,6 +1700,7 @@ int Pli::placePli(
       }
 
       tallest = qMax(tallest,prevPart->height);
+      columnHeight = qMax(columnHeight,prevPart->height);
 
       int right = left + prevPart->width;
       int bot = prevPart->height;
@@ -1712,7 +1718,7 @@ int Pli::placePli(
 
       bool fits = false;
       for (i = 0; i < keys.size() && ! fits; i++) {
-          part = parts[keys[i]];
+          part = ordered[i];
 
           if ( ! part->placed) {
               int xMargin = qMax(prevPart->csiMargin.valuePixels(XX),
@@ -1759,7 +1765,7 @@ int Pli::placePli(
           // new possible upstairs neighbors
 
           for (i = 0; i < keys.size() && ! overlapped; i++) {
-              PliPart *part = parts[keys[i]];
+              PliPart *part = ordered[i];
 
               if ( ! part->placed) {
 
@@ -1767,37 +1773,45 @@ int Pli::placePli(
 
                   // dropping part down into prev part (top part is right edge, bottom left)
 
-                  for (overlap = 1; overlap < prevPart->height && ! overlapped; overlap++) {
-                      if (overlap > part->height) { // in over our heads?
-                          // slide the part from the left to right until it bumps into previous
-                          // part
-                          for (int right = 0, left = 0;
-                               right < part->height;
-                               right++,left++) {
-                              if (part->rightEdge[right] + splitMargin >
-                                  prevPart->leftEdge[left+overlap-part->height]) {
-                                  overlapped = true;
-                                  break;
+                  const QPair<PliPart*, PliPart*> pair(prevPart, part);
+                  const auto known = overlaps.constFind(pair);
+                  if (known != overlaps.constEnd()) {
+                      overlap = known.value();
+                  } else {
+                      for (overlap = 1; overlap < prevPart->height && ! overlapped; overlap++) {
+                          if (overlap > part->height) { // in over our heads?
+                              // slide the part from the left to right until it bumps into previous
+                              // part
+                              for (int right = 0, left = 0;
+                                   right < part->height;
+                                   right++,left++) {
+                                  if (part->rightEdge[right] + splitMargin >
+                                      prevPart->leftEdge[left+overlap-part->height]) {
+                                      overlapped = true;
+                                      break;
+                                  }
                               }
-                          }
-                      } else {
-                          // slide the part from the left to right until it bumps into previous
-                          // part
-                          for (int right = part->height - overlap - 1, left = 0;
-                               right < part->height && left < overlap;
-                               right++,left++) {
-                              if (right >= 0 && part->rightEdge[right] + splitMargin >
-                                  prevPart->leftEdge[left]) {
-                                  overlapped = true;
-                                  break;
+                          } else {
+                              // slide the part from the left to right until it bumps into previous
+                              // part
+                              for (int right = part->height - overlap - 1, left = 0;
+                                   right < part->height && left < overlap;
+                                   right++,left++) {
+                                  if (right >= 0 && part->rightEdge[right] + splitMargin >
+                                      prevPart->leftEdge[left]) {
+                                      overlapped = true;
+                                      break;
+                                  }
                               }
                           }
                       }
+                      overlaps.insert(pair, overlap);
                   }
 
                   // overlap = 0;
 
                   if (bot + part->height + splitMargin - overlap <= yConstraint) {
+                      columnHeight = qMax(columnHeight, bot + part->height + splitMargin - overlap);
                       bot += splitMargin;
                       break;
                   } else {
@@ -1810,12 +1824,12 @@ int Pli::placePli(
               break; // we can't go more Vertical in this column
           }
 
-          PliPart *part = parts[keys[i]];
+          PliPart *part = ordered[i];
 
           margin.first    = part->csiMargin.valuePixels(XX);
           int splitMargin = qMax(prevPart->topMargin,part->csiMargin.valuePixels(YY));
 
-          prevPart = parts[keys[i]];
+          prevPart = ordered[i];
 
           prevPart->left = left;
           prevPart->bot  = bot - overlap;
@@ -1841,11 +1855,11 @@ int Pli::placePli(
               // allocate new sub_col
 
               while (nPlaced < keys.size() && i < parts.size()) {
-                  PliPart *part = parts[keys[i]];
+                  PliPart *part = ordered[i];
                   int subMargin = 0;
 
                   for (i = 0; i < keys.size(); i++) {
-                      part = parts[keys[i]];
+                      part = ordered[i];
                       if ( ! part->placed) {
                           subMargin = qMax(prevPart->csiMargin.valuePixels(XX),part->csiMargin.valuePixels(XX));
                           if (subLeft + subMargin + part->width <= right &&
@@ -1871,7 +1885,7 @@ int Pli::placePli(
 
                   while (nPlaced < parts.size()) {
                       for (i = 0; i < parts.size(); i++) {
-                          part = parts[keys[i]];
+                          part = ordered[i];
                           subMargin = qMax(prevPart->csiMargin.valuePixels(XX),part->csiMargin.valuePixels(XX));
 
                           if ( ! part->placed &&
@@ -1911,7 +1925,7 @@ int Pli::placePli(
 
       left += width;
 
-      part = parts[keys[widest]];
+      part = ordered[widest];
 
       if (part->annotWidth) {
           margin.second = qMax(part->styleMeta.margin.valuePixels(XX),part->csiMargin.valuePixels(XX));
@@ -1938,8 +1952,8 @@ int Pli::placePli(
       }
 
       for (int i = 0; i < parts.size(); i++) {
-          if (parts[keys[i]]->col >= col+1) {
-              parts[keys[i]]->left += margin;
+          if (ordered[i]->col >= col+1) {
+              ordered[i]->left += margin;
           }
       }
 
@@ -1955,7 +1969,7 @@ int Pli::placePli(
   pliHeight = tallest;
 
   for (int i = 0; i < parts.size(); i++) {
-      parts[keys[i]]->bot += botMargin;
+      ordered[i]->bot += botMargin;
   }
 
   pliHeight += botMargin + topMargin;
@@ -2211,6 +2225,8 @@ int Pli::sortPli()
     }
 
     sortedKeys = parts.keys();
+    layouts.clear();
+    overlaps.clear();
 
     if (! bom)
         pliMeta.sort.setValue(true);
@@ -2940,7 +2956,16 @@ int Pli::resizePli(
   bool sortType = pliMeta.sort.value();
   int height, pliWidth = 0,pliHeight = 0, pliCols = 0;
 
-  if (constrainData.type == ConstrainData::PliConstrainHeight) {
+  const bool singleRow = constrainData.type == ConstrainData::PliConstrainColumns &&
+                         parts.size() <= constrainData.constraint.columns;
+
+  if (!singleRow && (bom || constrainData.type == ConstrainData::PliConstrainColumns)) {
+      PliLayout layout = selectLayout(constrainData);
+      placeLayout(layout);
+      pliCols   = layout.columns;
+      pliWidth  = layout.width;
+      pliHeight = layout.height;
+  } else if (constrainData.type == ConstrainData::PliConstrainHeight) {
       int rc;
       rc = placePli(sortedKeys,
                     X_CONSTRAIN,
@@ -2954,37 +2979,10 @@ int Pli::resizePli(
           constrainData.type = ConstrainData::PliConstrainArea;
       }
   } else if (constrainData.type == ConstrainData::PliConstrainColumns) {
-      if (parts.size() <= constrainData.constraint.columns) {
-          placeCols(sortedKeys);
-          pliWidth = Placement::size[0];
-          pliHeight = Placement::size[1];
-          pliCols = parts.size();
-      } else {
-          int maxHeight = 0;
-          for (int i = 0; i < parts.size(); i++) {
-              maxHeight += parts[sortedKeys[i]]->height + parts[sortedKeys[i]]->csiMargin.valuePixels(1);
-          }
-
-          maxHeight += maxHeight;
-
-          int constraintCols = int(constrainData.constraint.columns);
-
-          if (constraintCols) {
-              for (height = maxHeight/(4*constraintCols); height <= maxHeight; height++) {
-                  int rc = placePli(sortedKeys,
-                                    X_CONSTRAIN,
-                                    height,
-                                    packSubs,
-                                    sortType,
-                                    pliCols,
-                                    pliWidth,
-                                    pliHeight);
-                  if (rc == 0 && pliCols == constraintCols) {
-                      break;
-                  }
-              }
-          }
-      }
+      placeCols(sortedKeys);
+      pliWidth = Placement::size[0];
+      pliHeight = Placement::size[1];
+      pliCols = parts.size();
   } else if (constrainData.type == ConstrainData::PliConstrainWidth) {
       int height = 0;
       for (int i = 0; i < parts.size(); i++) {
@@ -3311,10 +3309,10 @@ PliBackgroundItem::PliBackgroundItem(
   pli       = _pli;
   grabHeight = height;
 
-  grabber = nullptr;
   grabbersVisible = false;
-  for (Grabber *&g : cornerGrabbers)
+  for (Grabber *&g : grabbers)
     g = nullptr;
+  resizeColumns = 0;
   resizeScale = 1.0;
 
   parentRelativeType = _parentRelativeType;
@@ -3374,48 +3372,63 @@ PliBackgroundItem::PliBackgroundItem(
   setAcceptHoverEvents(true);
 }
 
+// The page in the coordinates of the parent of the parts list
+QRectF PliBackgroundItem::pageRect() const
+{
+  // header and footer are page backgrounds too
+  QRectF page;
+  if (scene()) {
+      const QList<QGraphicsItem *> items = scene()->items();
+      for (QGraphicsItem *item : items)
+        if (item->data(ObjectId).toInt() == PageBackgroundObj)
+          page |= item->sceneBoundingRect();
+    }
+  return parentItem() ? parentItem()->mapRectFromScene(page) : page;
+}
+
 void PliBackgroundItem::placeGrabbers()
 {
   if (!scene() || !pli)
     return;
 
+  static const struct { int which; qreal x, y; } positions[NumGrabbers] = {
+    { TopLeftOutsideCorner,     0.0, 0.0 },
+    { TopRightOutsideCorner,    1.0, 0.0 },
+    { BottomRightOutsideCorner, 1.0, 1.0 },
+    { BottomLeftOutsideCorner,  0.0, 1.0 },
+    { LeftInside,               0.0, 0.5 },
+    { RightInside,              1.0, 0.5 },
+    { BottomInside,             0.5, 1.0 }
+  };
+
   const bool show = isSelected() && (flags() & QGraphicsItem::ItemIsMovable);
-  const QRectF rect = mapRectToParent(boundingRect());
   QGraphicsItem *parent = myParentItem();
 
-  // bottom grabber: constrain the height, the parts reflow
-  point = QPointF(rect.left() + rect.width()/2,rect.bottom());
-  if (grabber == nullptr) {
-      grabber = new Grabber(BottomInside,this,parent);
-      grabber->setData(ObjectId, PliGrabberObj);
-      grabber->top        = pli->top;
-      grabber->bottom     = pli->bottom;
-      grabber->stepNumber = pli->step ? pli->step->stepNumber.number : 0;
-      grabber->setToolTip(QObject::tr("Drag to change the height, the parts reflow"));
-      grabber->setScreenSize();
-      if (!parent)
-        scene()->addItem(grabber);
-    }
-  grabber->setPos(point);
-  grabber->setVisible(show);
+  // a parts list that is larger than the page can be grabbed at the edge of the page
+  QRectF rect = mapRectToParent(boundingRect());
+  const QRectF visible = rect & pageRect();
+  if (!visible.isEmpty())
+    rect = visible;
 
-  // corner grabbers: scale the parts list
-  const QPointF corners[4] = { rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft() };
-  const int which[4] = { TopLeftOutsideCorner, TopRightOutsideCorner, BottomRightOutsideCorner, BottomLeftOutsideCorner };
-  for (int i = 0; i < 4; i++) {
-      if (cornerGrabbers[i] == nullptr) {
-          cornerGrabbers[i] = new Grabber(which[i],this,parent);
-          cornerGrabbers[i]->setData(ObjectId, PliGrabberObj);
-          cornerGrabbers[i]->top        = pli->top;
-          cornerGrabbers[i]->bottom     = pli->bottom;
-          cornerGrabbers[i]->stepNumber = grabber->stepNumber;
-          cornerGrabbers[i]->setToolTip(QObject::tr("Drag to resize the parts list"));
-          cornerGrabbers[i]->setScreenSize();
+  for (int i = 0; i < NumGrabbers; i++) {
+      Grabber *&grabber = grabbers[i];
+      const int which = positions[i].which;
+      if (grabber == nullptr) {
+          grabber = new Grabber(which,this,parent);
+          grabber->setData(ObjectId, PliGrabberObj);
+          grabber->top        = pli->top;
+          grabber->bottom     = pli->bottom;
+          grabber->stepNumber = pli->step ? pli->step->stepNumber.number : 0;
+          grabber->setToolTip(which == BottomInside ? QObject::tr("Drag to change the height, the parts reflow") :
+                              which == LeftInside || which == RightInside ?
+                                                      QObject::tr("Drag to change the width and the number of columns") :
+                                                      QObject::tr("Drag to resize the parts list"));
+          grabber->setScreenSize();
           if (!parent)
-            scene()->addItem(cornerGrabbers[i]);
+            scene()->addItem(grabber);
         }
-      cornerGrabbers[i]->setPos(corners[i]);
-      cornerGrabbers[i]->setVisible(show);
+      grabber->setPos(rect.left() + rect.width() * positions[i].x, rect.top() + rect.height() * positions[i].y);
+      grabber->setVisible(show);
     }
   grabbersVisible = show;
 }
@@ -3427,32 +3440,96 @@ QVariant PliBackgroundItem::itemChange(GraphicsItemChange change, const QVariant
   return QGraphicsPixmapItem::itemChange(change,value);
 }
 
+// The point of the parts list that its placement keeps where it is when the size changes:
+// 0 is left or top, 0.5 the centre, 1 right or bottom
+qreal PliBackgroundItem::placedFraction(int axis)
+{
+  const PlacementData data = placement.value();
+  const bool outside = data.preposition == Outside;
+  const PlacementEnc enc = data.placement;
+
+  int side; // -1 left or top, 0 centre, 1 right or bottom
+  if (axis == XX)
+    side = enc == TopLeft || enc == Left || enc == BottomLeft ? -1 : enc == TopRight || enc == Right || enc == BottomRight ? 1 : 0;
+  else
+    side = enc == TopLeft || enc == Top || enc == TopRight ? -1 : enc == BottomLeft || enc == Bottom || enc == BottomRight ? 1 : 0;
+
+  if (!outside)
+    return (side + 1) / 2.0;
+  if (side)
+    return side < 0 ? 1.0 : 0.0;
+  switch (data.justification) {
+  case Center:
+    return enc == Center ? 0.0 : 0.5;
+  case Right:
+  case Bottom:
+    return 1.0;
+  default:
+    return 0.0;
+  }
+}
+
 void PliBackgroundItem::whichGrabber(int which)
 {
   selectedGrabber = which;
   sizeChanged     = false;
-  if (which == BottomInside)
-    return;
-
-  position       = pos();
-  resizeScale    = 1.0;
-  resizeBaseSize = boundingRect().size();
+  position        = pos();
+  resizeScale     = 1.0;
   setTransform(QTransform()); // start unscaled
-  const QRectF rect = mapRectToParent(boundingRect());
-  switch (which) {
-  case TopLeftOutsideCorner:
-    resizeAnchor = rect.bottomRight();
-    break;
-  case TopRightOutsideCorner:
-    resizeAnchor = rect.bottomLeft();
-    break;
-  case BottomRightOutsideCorner:
-    resizeAnchor = rect.topLeft();
-    break;
-  default: // BottomLeftOutsideCorner
-    resizeAnchor = rect.topRight();
-    break;
-  }
+  resizeBase = mapRectToParent(boundingRect());
+  resizePage = pageRect();
+  if (resizePage.isEmpty())
+    resizePage = resizeBase;
+
+  // direction in which the grabber makes the parts list larger
+  const bool left  = which == TopLeftOutsideCorner || which == BottomLeftOutsideCorner || which == LeftInside;
+  const bool right = which == TopRightOutsideCorner || which == BottomRightOutsideCorner || which == RightInside;
+  const bool up    = which == TopLeftOutsideCorner || which == TopRightOutsideCorner;
+  const bool down  = which == BottomLeftOutsideCorner || which == BottomRightOutsideCorner || which == BottomInside;
+
+  const qreal low[2]      = { resizeBase.left(), resizeBase.top() };
+  const qreal length[2]   = { resizeBase.width(), resizeBase.height() };
+  const qreal pageLow[2]  = { resizePage.left(), resizePage.top() };
+  const qreal pageHigh[2] = { resizePage.right(), resizePage.bottom() };
+  const bool  lower[2]    = { left, up };
+  const bool  higher[2]   = { right, down };
+  qreal anchor[2];
+  for (int axis = 0; axis < 2; axis++) {
+      const qreal placed = placedFraction(axis);
+      // what is centred on the page stays centred
+      const bool centred = placed == 0.5 && qAbs(placement.value().offsets[axis]) < 0.0005f;
+      anchorFraction[axis] = centred ? 0.5 : lower[axis] ? 1.0 : higher[axis] ? 0.0 : placed;
+      anchor[axis] = qBound(pageLow[axis], low[axis] + anchorFraction[axis] * length[axis], pageHigh[axis]);
+      resizeOverflow[axis] = low[axis] < pageLow[axis] - 1.0 || low[axis] + length[axis] > pageHigh[axis] + 1.0;
+    }
+  resizeAnchor = QPointF(anchor[XX], anchor[YY]);
+
+  if (which == LeftInside || which == RightInside) {
+      // the numbers of columns that fit on the page
+      columnWidths = pli->columnWidths();
+      while (columnWidths.size() > 1 && columnWidths.last() > resizePage.width())
+        columnWidths.remove(columnWidths.lastKey());
+      resizeColumns = 0;
+    }
+}
+
+// Position for a new size: the anchor stays where it is, and what is too large for the page is moved onto it
+QPointF PliBackgroundItem::resizedPosition(const QSizeF &newSize) const
+{
+  const qreal anchor[2]     = { resizeAnchor.x(), resizeAnchor.y() };
+  const qreal length[2]     = { newSize.width(), newSize.height() };
+  const qreal pageLow[2]    = { resizePage.left(), resizePage.top() };
+  const qreal pageLength[2] = { resizePage.width(), resizePage.height() };
+  qreal result[2];
+  for (int axis = 0; axis < 2; axis++) {
+      result[axis] = anchor[axis] - anchorFraction[axis] * length[axis];
+      if (resizeOverflow[axis] || selectedGrabber == LeftInside || selectedGrabber == RightInside) {
+          const qreal space = pageLength[axis] - length[axis];
+          result[axis] = space < 0.0 ? pageLow[axis] + space / 2.0
+                                     : qBound(pageLow[axis], result[axis], pageLow[axis] + space);
+        }
+    }
+  return QPointF(result[XX], result[YY]);
 }
 
 void PliBackgroundItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
@@ -3792,156 +3869,204 @@ void PliBackgroundItem::keyPressEvent(QKeyEvent *event)
 
 void PliBackgroundItem::resize(QPointF grabbed)
 {
-  if (!pli)
+  if (!pli || resizeBase.width() < 1.0 || resizeBase.height() < 1.0)
       return;
 
-  if (selectedGrabber != BottomInside) {
-      const qreal w0 = resizeBaseSize.width();
-      const qreal h0 = resizeBaseSize.height();
-      if (w0 < 1.0 || h0 < 1.0)
+  // size for this position of the mouse. If the centre stays where it is, both sides move
+  const QPointF p = parentItem() ? parentItem()->mapFromScene(grabbed) : grabbed;
+  const qreal width  = qAbs(p.x() - resizeAnchor.x()) * (anchorFraction[XX] == 0.5 ? 2.0 : 1.0);
+  const qreal height = qAbs(p.y() - resizeAnchor.y()) * (anchorFraction[YY] == 0.5 ? 2.0 : 1.0);
+
+  if (selectedGrabber == BottomInside) {
+      grabHeight = int(height);
+      ConstrainData constrainData;
+      constrainData.type = ConstrainData::PliConstrainHeight;
+      constrainData.constraint.height = grabHeight;
+      pli->resizePli(pli->meta, constrainData);
+      showLayout();
+  } else if (selectedGrabber == LeftInside || selectedGrabber == RightInside) {
+      // the number of columns with the width that is closest to the mouse
+      int columns = columnWidths.firstKey();
+      for (auto it = columnWidths.constBegin(); it != columnWidths.constEnd(); ++it)
+          if (qAbs(it.value() - width) < qAbs(columnWidths[columns] - width))
+              columns = it.key();
+      if (columns == resizeColumns) {
+          placeGrabbers(); // the mouse has moved the grabber
           return;
-
-      const QPointF p = parentItem() ? parentItem()->mapFromScene(grabbed) : grabbed;
-
-      // follow the mouse in the dominant direction, keep the aspect ratio
-      qreal scale = qMax(qAbs(p.x() - resizeAnchor.x()) / w0,
-                         qAbs(p.y() - resizeAnchor.y()) / h0);
-      scale = qBound(16.0 / qMin(w0, h0), scale, 20.0);
-
-      const qreal w = w0 * scale;
-      const qreal h = h0 * scale;
-      QPointF topLeft;
-      switch (selectedGrabber) {
-      case TopLeftOutsideCorner:
-          topLeft = resizeAnchor - QPointF(w, h);
-          break;
-      case TopRightOutsideCorner:
-          topLeft = QPointF(resizeAnchor.x(), resizeAnchor.y() - h);
-          break;
-      case BottomRightOutsideCorner:
-          topLeft = resizeAnchor;
-          break;
-      default: // BottomLeftOutsideCorner
-          topLeft = QPointF(resizeAnchor.x() - w, resizeAnchor.y());
-          break;
       }
+      resizeColumns = columns;
+      ConstrainData constrainData;
+      constrainData.type = ConstrainData::PliConstrainColumns;
+      constrainData.constraint.columns = columns;
+      pli->resizePli(pli->meta, constrainData);
+      showLayout();
+  } else {
+      // follow the mouse in the dominant direction, keep the aspect ratio. A parts list that is
+      // larger than the page follows it in both directions, so that it fits at once
+      const qreal scaleX = width / resizeBase.width();
+      const qreal scaleY = height / resizeBase.height();
+      const qreal scale = resizeOverflow[XX] || resizeOverflow[YY] ? qMin(scaleX, scaleY) : qMax(scaleX, scaleY);
+      resizeScale = qBound(16.0 / qMin(resizeBase.width(), resizeBase.height()), scale, 20.0);
 
-      setTransform(QTransform::fromScale(scale, scale));
-      QGraphicsPixmapItem::setPos(topLeft - boundingRect().topLeft() * scale);
-      resizeScale = scale;
-      sizeChanged = true;
+      setTransform(QTransform::fromScale(resizeScale, resizeScale));
+      QGraphicsPixmapItem::setPos(resizedPosition(resizeBase.size() * resizeScale) - boundingRect().topLeft() * resizeScale);
       placeGrabbers();
-      return;
   }
-
-  // recalculate corners Y
-
-  point = grabbed;
-
-  // Figure out desired height of PLI
-
-  if (pli->parentRelativeType == CalloutType) {
-      QPointF absPos = pos();
-      absPos = mapToScene(absPos);
-      grabHeight = int(grabbed.y() - absPos.y());
-    } else {
-      grabHeight = int(grabbed.y() - pos().y());
-    }
-
-  ConstrainData constrainData;
-  constrainData.type = ConstrainData::PliConstrainHeight;
-  constrainData.constraint.height = grabHeight;
-
-  pli->resizePli(pli->meta, constrainData);
-
-  qreal width = pli->size[0];
-  qreal height = pli->size[1];
-  qreal scaleX = width/size[0];
-  qreal scaleY = height/size[1];
-
-  pli->positionChildren(int(height),scaleX,scaleY);
-
-  point = QPoint(int(pos().x()+width/2),int(pos().y()+height));
-  grabber->setPos(point);
-
-  resetTransform();
-  setTransform(QTransform::fromScale(scaleX,scaleY),true);
-
-  QList<QGraphicsItem *> kids = childItems();
-
-  for (int i = 0; i < kids.size(); i++) {
-      kids[i]->resetTransform();
-      kids[i]->setTransform(QTransform::fromScale(1.0/scaleX,1.0/scaleY),true);
-    }
-
   sizeChanged = true;
+}
+
+// Show the new arrangement of the parts while the mouse is moved
+void PliBackgroundItem::showLayout()
+{
+  const QSizeF newSize(pli->size[XX], pli->size[YY]);
+  const qreal scaleX = newSize.width() / size[XX];
+  const qreal scaleY = newSize.height() / size[YY];
+
+  pli->positionChildren(int(newSize.height()),scaleX,scaleY);
+
+  setTransform(QTransform::fromScale(scaleX,scaleY));
+  const QList<QGraphicsItem *> kids = childItems();
+  for (QGraphicsItem *kid : kids)
+      kid->setTransform(QTransform::fromScale(1.0/scaleX,1.0/scaleY));
+
+  QGraphicsPixmapItem::setPos(resizedPosition(newSize));
+  placeGrabbers();
 }
 
 void PliBackgroundItem::change()
 {
-  if (selectedGrabber != BottomInside) {
-      if (!sizeChanged || !pli)
-          return;
-      sizeChanged = false;
+  if (!sizeChanged || !pli)
+      return;
+  sizeChanged = false;
 
-      const qreal scale = resizeScale;
-      resizeScale = 1.0;
-      if (qAbs(scale - 1.0) < 0.01) {
-          setTransform(QTransform());
-          QGraphicsPixmapItem::setPos(position);
-          placeGrabbers();
-          return;
-      }
+  ConstrainData constrainData = pli->pliMeta.constrain.value();
 
-      beginMacro(QString("ResizePli"));
-
-      // keep the resized parts list where it is on the page
-      const QPointF delta = pos() - position;
-      const bool moved = qAbs(delta.x()) >= 0.5 || qAbs(delta.y()) >= 0.5; // the anchored corner may shift by rounding only
-      if (moved && pli->relativeToSize[XX] > 0 && pli->relativeToSize[YY] > 0) {
-          PlacementData placementData = placement.value();
-          placementData.offsets[XX] += float(delta.x()/pli->relativeToSize[XX]);
-          placementData.offsets[YY] += float(delta.y()/pli->relativeToSize[YY]);
-          placement.setValue(placementData);
-
-          Where here, bottom;
-          if (pli->autoRange(here, bottom))
-              here = bottom;
-          changePlacementOffset(here,&placement,pli->parentRelativeType);
-      }
-
-      // new size: model scale of the parts list (local to the step for a step parts list)
-      FloatMeta scaleMeta = pli->pliMeta.modelScale;
-      scaleMeta.setValue(float(qreal(scaleMeta.value()) * scale));
-      const bool local = pli->step && !pli->bom;
-      setMetaTopOf(pli->top,pli->bottom,&scaleMeta,1/*append*/,local,false/*askLocal*/);
-
-      endMacro();
+  if (selectedGrabber == BottomInside) {
+      constrainData.type = ConstrainData::PliConstrainHeight;
+      constrainData.constraint.height = grabHeight;
+      pli->pliMeta.constrain.setValue(constrainData);
+      storeSize(QSizeF(pli->size[XX], pli->size[YY]), true, nullptr);
       return;
   }
 
-  ConstrainData constrainData;
+  if (selectedGrabber == LeftInside || selectedGrabber == RightInside) {
+      constrainData.type = ConstrainData::PliConstrainColumns;
+      constrainData.constraint.columns = resizeColumns;
+      pli->pliMeta.constrain.setValue(constrainData);
+      storeSize(QSizeF(pli->size[XX], pli->size[YY]), true, nullptr);
+      return;
+  }
 
-  constrainData.type = ConstrainData::PliConstrainHeight;
-  constrainData.constraint.height = int(grabHeight);
+  qreal scale = resizeScale;
+  resizeScale = 1.0;
+  if (qAbs(scale - 1.0) < 0.01) {
+      setTransform(QTransform());
+      QGraphicsPixmapItem::setPos(position);
+      placeGrabbers();
+      return;
+  }
 
-  pli->pliMeta.constrain.setValue(constrainData);
+  // The new size is not exact, so keep a small distance to the edge of a page that is filled
+  const qreal width = resizeBase.width(), height = resizeBase.height();
+  if ((resizeOverflow[XX] || resizeOverflow[YY]) &&
+      width * scale < resizePage.width() + 1.0 && height * scale < resizePage.height() + 1.0)
+      scale = qMin(scale, 0.97 * qMin(resizePage.width() / width, resizePage.height() / height));
+
+  // margins and texts keep their size, so the pictures of the parts have to change a bit more
+  const QSizeF fixed = pli->fixedSize();
+  qreal partScale = scale;
+  if (fixed.width() < 0.8 * width && fixed.height() < 0.8 * height)
+      partScale = qMin((width * scale - fixed.width()) / (width - fixed.width()),
+                       (height * scale - fixed.height()) / (height - fixed.height()));
+  partScale = qMax(partScale, scale / 2.0);
+
+  FloatMeta scaleMeta = pli->pliMeta.modelScale;
+  scaleMeta.setValue(float(qreal(scaleMeta.value()) * partScale));
+
+  // The columns stay as they are. A table that is larger than the page has the columns that match the
+  // page best, the setting could select other ones when it fits
+  const bool keepColumns = constrainData.type == ConstrainData::PliConstrainWidth ||
+          constrainData.type == ConstrainData::PliConstrainHeight ||
+          (pli->bom && constrainData.type != ConstrainData::PliConstrainColumns &&
+           (resizeOverflow[XX] || resizeOverflow[YY]));
+  if (keepColumns) {
+      constrainData.type = ConstrainData::PliConstrainColumns;
+      pli->pliMeta.constrain.setValue(constrainData);
+  }
+
+  storeSize(resizeBase.size() * scale, keepColumns, &scaleMeta);
+}
+
+// Write the size and, if the placement alone does not keep the parts list where it is now, its position
+void PliBackgroundItem::storeSize(const QSizeF &newSize, bool storeConstrain, FloatMeta *scaleMeta)
+{
+  const QPointF moved = pos() - position;
+  qreal distance[2] = {
+      moved.x() - placedFraction(XX) * (resizeBase.width()  - newSize.width()),
+      moved.y() - placedFraction(YY) * (resizeBase.height() - newSize.height())
+  };
+  for (int axis = 0; axis < 2; axis++)
+      if (anchorFraction[axis] == 0.5 && placedFraction(axis) == 0.5)
+          distance[axis] = 0.0; // still centred
+  const bool storePlacement = (qAbs(distance[XX]) >= 1.0 || qAbs(distance[YY]) >= 1.0) &&
+                              pli->relativeToSize[XX] > 0 && pli->relativeToSize[YY] > 0;
 
   Where top, bottom;
-  bool useBot;
+  const bool useBottom = pli->autoRange(top,bottom);
+  // the page of a bill of materials can have its own scale after the line where the page begins
+  const Where scaleTop = pli->bom ? top : pli->top;
+  const Where scaleBottom = pli->bom ? bottom : pli->bottom;
 
-  // for single step with BOM, we have to do something special
+  auto constrain = [&] ()
+  {
+      // for single step with BOM, we have to do something special
+      int append = 1;
+      if (pli->bom && pli->steps->relativeType == SingleStepType && pli->steps->list.size() == 1) {
+          Range *range = dynamic_cast<Range *>(pli->steps->list[0]);
+          if (range && range->list.size() == 1)
+              append = 0;
+      }
+      changeConstraint(top,bottom,&pli->pliMeta.constrain,append,useBottom);
+  };
+  auto place = [&] ()
+  {
+      PlacementData data = placement.value();
+      data.offsets[XX] += float(distance[XX] / pli->relativeToSize[XX]);
+      data.offsets[YY] += float(distance[YY] / pli->relativeToSize[YY]);
+      placement.setValue(data);
+      changePlacementOffset(useBottom ? bottom : top,&placement,pli->parentRelativeType);
+  };
+  auto scale = [&] ()
+  {
+      const bool local = pli->step && !pli->bom; // only this step
+      setMetaTopOf(scaleTop,scaleBottom,scaleMeta,1/*append*/,local,false/*askLocal*/);
+  };
 
-  useBot = pli->autoRange(top,bottom);
-  int append = 1;
-  if (pli->bom && pli->steps->relativeType == SingleStepType && pli->steps->list.size() == 1) {
-      Range *range = dynamic_cast<Range *>(pli->steps->list[0]);
-      if (range->list.size() == 1) {
-          append = 0;
-        }
-    }
+  // Lines that are added move the lines below: first change the existing lines, then add from bottom to top
+  auto exists = [] (const Where &here, const Where &from, const Where &to)
+  {
+      return here.modelName == from.modelName && here.lineNumber >= from.lineNumber && here.lineNumber <= to.lineNumber;
+  };
+  const bool constrainExists = exists(pli->pliMeta.constrain.here(), top, bottom);
+  const bool placementExists = placement.here().modelName != "undefined";
+  const bool scaleExists     = scaleMeta && exists(scaleMeta->here(), scaleTop, scaleBottom);
 
-  changeConstraint(top,bottom,&pli->pliMeta.constrain,append,useBot);
+  beginMacro(QString("ResizePli"));
+  if (storeConstrain && constrainExists)
+      constrain();
+  if (storePlacement && placementExists)
+      place();
+  if (scaleExists)
+      scale();
+  if (storeConstrain && !constrainExists && useBottom)
+      constrain();
+  if (storePlacement && !placementExists)
+      place();
+  if (storeConstrain && !constrainExists && !useBottom)
+      constrain();
+  if (scaleMeta && !scaleExists)
+      scale();
+  endMacro();
 }
 
 QRectF PliBackgroundItem::currentRect()

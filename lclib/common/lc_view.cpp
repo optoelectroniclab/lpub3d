@@ -21,6 +21,7 @@
 #include "lc_partselectionpopup.h"
 /*** LPub3D Mod - Rotate Step ***/
 #include "lpub.h"
+#include "stepparts.h"
 /*** LPub3D Mod end ***/
 
 lcFindReplaceParams lcView::mFindReplaceParams;
@@ -384,6 +385,7 @@ void lcView::ShowContextMenu() const
 	QMenu* Popup = new QMenu();
 
 /*** LPub3D Mod - context menu management ***/
+	StepParts::addToMenu(Popup);
 	Popup->addAction(Actions[LC_EDIT_UNDO]);
 	Popup->addAction(Actions[LC_EDIT_REDO]);
 

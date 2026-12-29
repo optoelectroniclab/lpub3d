@@ -1511,10 +1511,23 @@ void lcCamera::GetAngles(float& Latitude, float& Longitude, float& Distance) con
 	const lcVector3 Z(0, 0, 1);
 
 	FrontVector.Normalize();
-	Latitude = acos(lcDot(-FrontVector, Z)) * LC_RTOD - 90.0f;
+/*** LPub3D Mod - Angles of the top and bottom view ***/
+	Latitude = acos(qBound(-1.0f, lcDot(-FrontVector, Z), 1.0f)) * LC_RTOD - 90.0f;
 
-	const lcVector3 CameraXY = -lcNormalize(lcVector3(FrontVector.x, FrontVector.y, 0.0f));
-	Longitude = acos(lcDot(CameraXY, Y)) * LC_RTOD;
+	lcVector3 CameraXY(-FrontVector.x, -FrontVector.y, 0.0f);
+	if (lcLength(CameraXY) < 0.001f)
+	{
+		// The camera is exactly above or below, only the up vector has the direction
+		const lcVector3 UpVector(mUpVector);
+		CameraXY = lcVector3(UpVector.x, UpVector.y, 0.0f);
+		if (FrontVector.z < 0.0f)
+			CameraXY = -CameraXY;
+		if (lcLength(CameraXY) < 0.001f)
+			CameraXY = Y;
+	}
+	CameraXY.Normalize();
+	Longitude = acos(qBound(-1.0f, lcDot(CameraXY, Y), 1.0f)) * LC_RTOD;
+/*** LPub3D Mod end ***/
 
 	if (lcDot(CameraXY, X) > 0)
 		Longitude = -Longitude;

@@ -1532,6 +1532,15 @@ void lcCamera::GetAngles(float& Latitude, float& Longitude, float& Distance) con
 	if (lcDot(CameraXY, X) > 0)
 		Longitude = -Longitude;
 
+/*** LPub3D Mod - Angles if the camera was turned past the top or bottom view ***/
+	// The image is upside down then: the same direction with a latitude over 90 degrees
+	if (lcLength(lcVector3(FrontVector.x, FrontVector.y, 0.0f)) >= 0.001f && lcVector3(mUpVector).z < 0.0f)
+	{
+		Latitude  = (Latitude < 0.0f ? -180.0f : 180.0f) - Latitude;
+		Longitude += Longitude > 0.0f ? -180.0f : 180.0f;
+	}
+/*** LPub3D Mod end ***/
+
 /*** LPub3D Mod - Camera Globe ***/
 	// Convert distance to Lego Draw Unit (LDU) format from LeoCAD format - e.g. 1250
 	const int   Width      = lcGetActiveProject()->GetModelWidth();

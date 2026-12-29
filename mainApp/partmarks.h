@@ -42,6 +42,7 @@ class CsiItem;
 class QAction;
 class QColor;
 class QMenu;
+class Step;
 class lcMatrix44;
 class lcVector3;
 
@@ -78,6 +79,8 @@ namespace PartMarks
         QPointF map(const double point[3]) const;
         /* two points (LeoCAD axes) on the line of sight at a pixel */
         void ray(const QPointF &pixel, lcVector3 &start, lcVector3 &end) const;
+        /* how much of the length of a direction (LDraw axes) is visible: 0 if it points to the viewer, 1 if across */
+        double visibility(const double direction[3]) const;
 
     private:
         bool    mValid = false;
@@ -112,7 +115,7 @@ namespace PartMarks
 
     /* switch the frame or offset of the parts in these lines on, or off if all have it */
     void toggleFrame(const QVector<Where> &partLines);
-    void toggleOffset(const QVector<Where> &partLines);
+    void toggleOffset(Step *step, const QVector<Where> &partLines);
 }
 
 #endif // PARTMARKS_H

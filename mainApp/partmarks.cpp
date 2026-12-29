@@ -51,6 +51,9 @@ const char OffsetMeta[] = "PART_OFFSET";
 /* two bricks up, the y axis points down */
 const double DefaultOffset[3] = { 0.0, -48.0, 0.0 };
 
+/* an axis that is less visible than this points to the viewer */
+const double VisibleAxis = 0.3;
+
 /* offsets are multiples of half a plate */
 const double Grid = 4.0;
 
@@ -143,6 +146,15 @@ public:
         mShape = QTransform::fromScale(qreal(mask.width()) / small.width(), qreal(mask.height()) / small.height()).map(path);
         mArea = mShape.boundingRect();
 
+        // behind the assembly: a marker to drag it out
+        mHidden = mArea.width() < 3.0 || mArea.height() < 3.0;
+        if (mHidden) {
+            const qreal size = std::max(24.0, std::min(assembly.width(), assembly.height()) * 0.1);
+            mArea = QRectF(-size / 2.0, -size / 2.0, size, size).translated(mProjection.map(mMark.position));
+            mShape = QPainterPath();
+            mShape.addRect(mArea);
+        }
+
         // the arrow ends where the center of the part would be
         double nominal[3];
         moved(nominal, -mMark.offset[0], -mMark.offset[1], -mMark.offset[2]);
@@ -152,12 +164,21 @@ public:
         setAcceptedMouseButtons(Qt::LeftButton);
         setFlag(QGraphicsItem::ItemIsFocusable, true);
         setCursor(Qt::SizeAllCursor);
-        setToolTip(QObject::tr("Part moved aside - drag to move it along an axis, Del puts it back"));
+        setToolTip(mHidden ? QObject::tr("Part moved aside, but hidden by the assembly - drag to move it along an axis, Del puts it back")
+                           : QObject::tr("Part moved aside - drag to move it along an axis, Del puts it back"));
     }
 
     QRectF boundingRect() const override { return mArea; }
     QPainterPath shape() const override { return mShape; }
-    void paint(QPainter *, const QStyleOptionGraphicsItem *, QWidget *) override {}
+    void paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *) override
+    {
+        if (!mHidden || Gui::exporting())
+            return;
+        QPen pen(Qt::red, 0, Qt::DashLine);
+        painter->setPen(pen);
+        painter->setBrush(QColor(255, 255, 255, 120));
+        painter->drawRect(mArea);
+    }
 
 protected:
     void mousePressEvent(QGraphicsSceneMouseEvent *event) override
@@ -178,7 +199,7 @@ protected:
         for (int axis = 0; axis < 3; axis++) {
             const QPointF step = image(axis, 1);
             const qreal size = length(step);
-            if (size < 0.05)    // points to the viewer
+            if (size < 0.05 || mProjection.visibility(mMark.axes[axis]) < VisibleAxis)
                 continue;
             const qreal along = QPointF::dotProduct(distance, step) / size;
             if (std::abs(along) > best) {
@@ -283,6 +304,7 @@ private:
     QPainterPath          mShape;
     QRectF                mArea;
     QPointF               mTip;
+    bool                  mHidden = false;
     int                   mAxis  = 0;
     int                   mSteps = 0;
 };
@@ -301,6 +323,7 @@ public:
 QAction *frameAction  = nullptr;
 QAction *offsetAction = nullptr;
 Where    menuPart;
+Step    *menuStep     = nullptr;
 
 /* the part of the 3D viewer at this position of the image */
 const lcPiece *pieceAt(const PartMarks::Projection &projection, const QPointF &position)
@@ -329,6 +352,82 @@ int partLine(Step *step, const lcPiece *piece)
     const QString pieceName = QString::fromLatin1(piece->mPieceInfo->mFileName).section(folder, -1);
     // a part with another colour can have a suffix
     return fileName.isEmpty() || !pieceName.startsWith(fileName.section('.', 0, -2), Qt::CaseInsensitive) ? -1 : line;
+}
+
+/*
+ * Where parts are moved first: up, or if this is not visible in the image (top or bottom view)
+ * the shortest way along an axis of the model out of the assembly. The same for all parts.
+ */
+void firstOffset(Step *step, const QVector<Where> &partLines, double offset[3])
+{
+    std::copy(DefaultOffset, DefaultOffset + 3, offset);
+    const lcModel *model = gMainWindow ? gMainWindow->GetActiveModel() : nullptr;
+    const PartMarks::Projection projection = step ? PartMarks::Projection::read(step->pngName) : PartMarks::Projection();
+    if (!model || !projection.isValid())
+        return;
+
+    // center and area of the parts in the image, and the area of the assembly without parts that were moved aside
+    struct Place { double center[3]; QRectF area; };
+    QVector<Place> places;
+    QRectF assembly;
+    for (const auto &piece : model->GetPieces()) {
+        const int line = partLine(step, piece.get());
+        const bool moving = std::any_of(partLines.begin(), partLines.end(), [line] (const Where &where) { return where.lineNumber == line; });
+        if (!moving && line >= 0 && PartMarks::read(Where(step->topOfStep().modelName, line)).hasOffset())
+            continue;
+        lcVector3 low(FLT_MAX, FLT_MAX, FLT_MAX), high(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+        piece->CompareBoundingBox(low, high);
+        Place place;
+        QPolygonF corners;
+        for (int i = 0; i < 9; i++) {
+            const lcVector3 corner = i == 8 ? (low + high) * 0.5f
+                                            : lcVector3(i & 1 ? low.x : high.x, i & 2 ? low.y : high.y, i & 4 ? low.z : high.z);
+            const lcVector3 ldraw = lcVector3LeoCADToLDraw(corner);
+            for (int k = 0; k < 3; k++)
+                place.center[k] = double(ldraw[k]);
+            corners << projection.map(place.center);
+        }
+        place.area = corners.boundingRect();
+        assembly |= place.area;
+        if (moving)
+            places << place;
+    }
+    if (places.isEmpty())
+        return;
+
+    double axes[3][3];
+    step->modelAxes(axes);
+    const auto shift = [&] (const Place &place, int axis, double distance) {
+        double to[3];
+        for (int i = 0; i < 3; i++)
+            to[i] = place.center[i] + axes[axis][i] * distance;
+        return projection.map(to) - projection.map(place.center);
+    };
+    if (projection.visibility(axes[1]) >= VisibleAxis)
+        return;
+
+    const double maximum = 4000.0, distanceStep = 2.0 * Grid;
+    double shortest = maximum;
+    for (int axis = 0; axis < 3; axis++) {
+        if (projection.visibility(axes[axis]) < VisibleAxis)
+            continue;
+        for (double direction : { 1.0, -1.0 }) {
+            const auto inside = [&] (double distance) {
+                return std::any_of(places.begin(), places.end(), [&] (const Place &place) {
+                    return place.area.translated(shift(place, axis, direction * distance)).intersects(assembly);
+                });
+            };
+            double distance = distanceStep;
+            while (distance < shortest && inside(distance))
+                distance += distanceStep;
+            distance += 2.0 * distanceStep;     // a gap
+            if (distance < shortest) {
+                shortest = distance;
+                std::fill(offset, offset + 3, 0.0);
+                offset[axis] = direction * distance;
+            }
+        }
+    }
 }
 
 } // namespace
@@ -387,6 +486,17 @@ void PartMarks::Projection::ray(const QPointF &pixel, lcVector3 &start, lcVector
     };
     start = point(-1.0f);
     end   = point(1.0f);
+}
+
+double PartMarks::Projection::visibility(const double direction[3]) const
+{
+    // in the middle of the view, so that it does not depend on the perspective
+    lcVector3 start, end;
+    ray(QPointF(mSize.width() / 2.0, mSize.height() / 2.0) - mTopLeft, start, end);
+    const lcVector3 sight = lcNormalize(end - start);
+    const lcVector3 axis  = lcNormalize(lcVector3LDrawToLeoCAD(lcVector3(float(direction[0]), float(direction[1]), float(direction[2]))));
+    const double along = std::min(1.0, std::abs(double(lcDot(sight, axis))));
+    return std::sqrt(1.0 - along * along);
 }
 
 /****************************************************************************
@@ -475,7 +585,7 @@ void PartMarks::toggleFrame(const QVector<Where> &partLines)
         write(marks, "PartFrame");
 }
 
-void PartMarks::toggleOffset(const QVector<Where> &partLines)
+void PartMarks::toggleOffset(Step *step, const QVector<Where> &partLines)
 {
     QVector<PartMark> marks;
     bool all = true;
@@ -483,10 +593,12 @@ void PartMarks::toggleOffset(const QVector<Where> &partLines)
         marks << read(where);
         all = all && marks.last().hasOffset();
     }
+    double offset[3] = { 0.0, 0.0, 0.0 };
+    if (!all)
+        firstOffset(step, partLines, offset);
     for (PartMark &mark : marks)
         if (all || !mark.hasOffset())
-            for (int axis = 0; axis < 3; axis++)
-                mark.offset[axis] = all ? 0.0 : DefaultOffset[axis];
+            std::copy(offset, offset + 3, mark.offset);
     if (!marks.isEmpty())
         write(marks, all ? "MovePartBack" : "MovePartAside");
 }
@@ -546,6 +658,7 @@ void PartMarks::addToMenu(QMenu &menu, CsiItem *csiItem, const QPointF &position
     const Where top = step->topOfStep(), bottom = step->bottomOfStep();
     const bool possible = line >= top.lineNumber && line <= bottom.lineNumber;
     menuPart = Where(top.modelName, line);
+    menuStep = step;
     const PartMark mark = possible ? read(menuPart) : PartMark();
 
     menu.addSeparator();
@@ -574,6 +687,6 @@ bool PartMarks::trigger(QAction *action)
     if (action == frameAction)
         toggleFrame({ menuPart });
     else
-        toggleOffset({ menuPart });
+        toggleOffset(menuStep, { menuPart });
     return true;
 }

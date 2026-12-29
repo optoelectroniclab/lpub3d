@@ -175,6 +175,9 @@ class Step : public AbstractRangeElement
     void addOutline(Meta *meta);
 
     // Render the areas of parts that are highlighted or moved aside, csiParts has their new positions
+    /* directions of the axes of the model in the assembly image, LDraw axes */
+    void modelAxes(double directions[3][3], QString const &addLine = QLatin1String("1 color 0 0 0 1 0 0 0 1 0 0 0 1 foo.ldr"));
+
     void createPartMarks(
            QString           const &addLine,
            QStringList       const &csiParts,

@@ -379,7 +379,7 @@ void StepParts::createActions()
     for (QAction *action : markActions)
         action->setCheckable(true);
     QObject::connect(markActions[0], &QAction::triggered, gui, [] () { PartMarks::toggleFrame(selectedPartsOfStep()); }, Qt::QueuedConnection);
-    QObject::connect(markActions[1], &QAction::triggered, gui, [] () { PartMarks::toggleOffset(selectedPartsOfStep()); }, Qt::QueuedConnection);
+    QObject::connect(markActions[1], &QAction::triggered, gui, [] () { PartMarks::toggleOffset(lpub->currentStep, selectedPartsOfStep()); }, Qt::QueuedConnection);
 }
 
 void StepParts::addToMenu(QMenu *menu)

@@ -906,6 +906,20 @@ QImage Step::renderOutlineMask(
   return mask;
 }
 
+void Step::modelAxes(double directions[3][3], QString const &addLine)
+{
+  FloatPairMeta cameraAngles;
+  const double unit = 1000.0;
+  QStringList axes;
+  for (const char *position : { "0 0 0", "1000 0 0", "0 1000 0", "0 0 1000" })
+    axes << QString("1 0 %1 1 0 0 0 1 0 0 0 1 axis.dat").arg(position);
+  renderer->rotateParts(addLine, rotStepMeta, axes, cameraAngles, false/*applyCA*/);
+  const auto coordinate = [] (const QString &line, int axis) { return SubmodelPages::tokens(line).value(2 + axis).toDouble(); };
+  for (int axis = 0; axis < 3; axis++)
+    for (int i = 0; i < 3; i++)
+      directions[axis][i] = (coordinate(axes[axis + 1], i) - coordinate(axes[0], i)) / unit;
+}
+
 void Step::createPartMarks(
     QString           const &addLine,
     QStringList       const &csiParts,
@@ -920,22 +934,15 @@ void Step::createPartMarks(
   FloatPairMeta cameraAngles;
   QStringList rotated = csiParts;
   renderer->rotateParts(addLine, rotStepMeta, rotated, cameraAngles, false/*applyCA*/);
-  const double unit = 1000.0;
-  QStringList axes;
-  for (const char *position : { "0 0 0", "1000 0 0", "0 1000 0", "0 0 1000" })
-    axes << QString("1 0 %1 1 0 0 0 1 0 0 0 1 axis.dat").arg(position);
-  renderer->rotateParts(addLine, rotStepMeta, axes, cameraAngles, false/*applyCA*/);
   const auto coordinate = [] (const QString &line, int axis) { return SubmodelPages::tokens(line).value(2 + axis).toDouble(); };
 
   for (PartMark mark : marks) {
     const int index = int(csiParts.lastIndexOf(mark.shiftedLine));
     if (index < 0)
       continue;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 3; i++)
       mark.position[i] = coordinate(rotated[index], i);
-      for (int axis = 0; axis < 3; axis++)
-        mark.axes[axis][i] = (coordinate(axes[axis + 1], i) - coordinate(axes[0], i)) / unit;
-    }
+    modelAxes(mark.axes, addLine);
     mark.mask = renderOutlineMask(addLine, csiParts, QStringList(mark.shiftedLine), QString("part%1").arg(partMarks.size() + 1), meta);
     partMarks << mark;
   }

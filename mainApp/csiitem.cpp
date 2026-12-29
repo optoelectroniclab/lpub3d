@@ -977,17 +977,13 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     } else if (selectedAction == addPrevStepAction) {
         addPrevMultiStep(topOfSteps,bottomOfSteps);
     } else if (selectedAction == addNextStepAction) {
-        addNextMultiStep(topOfSteps,bottomOfSteps);
+        StepCamera::addNextSteps(lastStep,topOfSteps,bottomOfSteps,1);
     } else if (selectedAction == addNextStepsAction) {
         bool ok;
         int maxNextSteps = maxSteps - lastStepNumber;
         int numOfSteps = QInputDialog::getInt(gui,QMessageBox::tr("Next Steps"),QMessageBox::tr("Number of next steps"),maxNextSteps,1,maxNextSteps,1,&ok);
-        if (ok) {
-            if (numOfSteps > 1)
-                addNextStepsMultiStep(lastStep->topOfSteps(),lastStep->bottomOfSteps(),numOfSteps);
-            else
-                addNextMultiStep(topOfSteps,bottomOfSteps);
-        }
+        if (ok)
+            StepCamera::addNextSteps(lastStep,lastStep->topOfSteps(),lastStep->bottomOfSteps(),numOfSteps);
     } else if (selectedAction == removeStepAction) {
         if (boundary & StartOfSteps) {
             deleteFirstMultiStep(topOfSteps);

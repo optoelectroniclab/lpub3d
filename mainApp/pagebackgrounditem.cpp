@@ -34,6 +34,7 @@
 #include "commonmenus.h"
 #include "submodelusage.h"
 #include "positionlock.h"
+#include "stepcamera.h"
 #include "ranges_element.h"
 #include "range.h"
 #include "range_element.h"
@@ -267,17 +268,13 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
       } else if (selectedAction == partAction) {
         convertToPart(&page->meta);
       } else if (selectedAction == addNextStepAction) {
-        addNextMultiStep(lastStep->topOfSteps(),lastStep->bottomOfSteps());
+        StepCamera::addNextSteps(lastStep,lastStep->topOfSteps(),lastStep->bottomOfSteps(),1);
       } else if (selectedAction == addNextStepsAction) {
         bool ok;
         int maxNextSteps = maxSteps - lastStepNumber;
         int numOfSteps = QInputDialog::getInt(gui,QObject::tr("Next Steps"),QObject::tr("Number of next steps"),maxNextSteps,1,maxNextSteps,1,&ok);
-        if (ok) {
-            if (numOfSteps > 1)
-                addNextStepsMultiStep(lastStep->topOfSteps(),lastStep->bottomOfSteps(),numOfSteps);
-            else
-                addNextMultiStep(lastStep->topOfSteps(),lastStep->bottomOfSteps());
-        }
+        if (ok)
+            StepCamera::addNextSteps(lastStep,lastStep->topOfSteps(),lastStep->bottomOfSteps(),numOfSteps);
       } else if (selectedAction == addPrevStepAction) {
         addPrevMultiStep(firstStep->topOfSteps(),firstStep->bottomOfSteps());
       } else if (selectedAction == refreshPageCacheAction) {

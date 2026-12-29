@@ -13,6 +13,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 
 #include "callout.h"
 #include "csiitem.h"
@@ -58,7 +59,103 @@ void setStep(Step *step, const CameraAnglesData &data)
     lpub->mi.setMetaOfStep(step->topOfStep(), step->bottomOfStep(), &meta);
 }
 
+/* the settings of a step in a step group, these are not the settings of a single step */
+QStringList groupStepLines(Step *step)
+{
+    CameraAnglesMeta angles = lpub->page.meta.LPub.multiStep.csi.cameraAngles;
+    angles.setValue(step->csiStepMeta.cameraAngles.value());
+    FloatMeta scale = lpub->page.meta.LPub.multiStep.csi.modelScale;
+    scale.setValue(step->csiStepMeta.modelScale.value());
+    return { angles.format(true/*local*/, false/*global*/), scale.format(true/*local*/, false/*global*/) };
+}
+
+/*
+ * Set these lines for the step between two lines, returns the number of lines that were added.
+ * The lines are inserted before the first part and before everything that belongs to it.
+ */
+int setGroupStepLines(const QString &modelName, int first, int last, const QStringList &newLines)
+{
+    static const QRegularExpression setting("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+ASSEM\\s+(CAMERA_ANGLES|MODEL_SCALE)\\s+LOCAL\\b");
+    static const QRegularExpression content("^\\s*([1-5]\\s|0\\s+(MLCAD|GHOST|BUFEXCHG|SYNTH|!?LEOCAD\\s+GROUP)\\b|"
+                                            "0\\s+!?LPUB\\s+(PART_|(?!MULTI_STEP\\b).*\\bBEGIN\\b))");
+    static const QRegularExpression callout("^\\s*0\\s+!?LPUB\\s+CALLOUT\\s+(BEGIN|END)\\b");
+    int insertAt = -1;
+    bool inCallout = false;
+    QList<int> oldLines;
+    for (int i = first; i <= last; i++) {
+        const QString line = lpub->ldrawFile.readLine(modelName, i);
+        if (insertAt < 0 && line.contains(content))
+            insertAt = i;
+        const QRegularExpressionMatch match = callout.match(line);
+        if (match.hasMatch())
+            inCallout = match.captured(1) == QLatin1String("BEGIN");
+        else if (!inCallout && line.contains(setting))
+            oldLines.prepend(i);
+    }
+    if (insertAt < 0)
+        return 0;
+    for (int line : oldLines) {
+        gui->deleteLine(Where(modelName, line));
+        if (line < insertAt)
+            insertAt--;
+    }
+    for (int i = newLines.size() - 1; i >= 0; i--)
+        gui->insertLine(Where(modelName, insertAt), newLines[i]);
+    return int(newLines.size() - oldLines.size());
+}
+
 } // namespace
+
+void StepCamera::addNextSteps(Step *lastStep, const Where &topOfSteps, const Where &bottomOfSteps, int count)
+{
+    if (!lastStep || count < 1)
+        return;
+
+    // the next steps with parts
+    static const QRegularExpression stepEnd("^\\s*0\\s+(STEP|ROTSTEP)\\b");
+    static const QRegularExpression part("^\\s*[1-5]\\s");
+    const QString modelName = bottomOfSteps.modelName;
+    const int size = lpub->ldrawFile.size(modelName);
+    QList<QPair<int,int>> ranges;
+    int first = lastStep->bottomOfStep().lineNumber + 1;
+    bool parts = false;
+    for (int i = first; i < size && ranges.size() < count; i++) {
+        const QString line = lpub->ldrawFile.readLine(modelName, i);
+        parts |= line.contains(part);
+        const bool end = line.contains(stepEnd);
+        if (end || i == size - 1) {
+            if (parts)
+                ranges.prepend(qMakePair(first, i));
+            first = i + 1;
+            parts = false;
+        }
+    }
+
+    if (ranges.isEmpty())
+        return;
+
+    const QStringList newLines = groupStepLines(lastStep);
+    const bool group = lpub->page.relativeType == StepGroupType;
+
+    gui->beginMacro("AddNextSteps");
+    // from bottom to top, so the lines above keep their numbers
+    for (const QPair<int,int> &range : ranges)
+        setGroupStepLines(modelName, range.first, range.second, newLines);
+    Where bottom = bottomOfSteps;
+    if (!group)
+        bottom.lineNumber += setGroupStepLines(modelName, lastStep->topOfStep().lineNumber,
+                                               lastStep->bottomOfStep().lineNumber, newLines);
+    static const QRegularExpression groupEnd("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+END\\b");
+    for (int i = 0; i < ranges.size(); i++) {
+        lpub->mi.addNextMultiStep(topOfSteps, bottom);
+        // the group now ends after the added step
+        int line = bottom.lineNumber + 1;
+        while (line < lpub->ldrawFile.size(modelName) && !lpub->ldrawFile.readLine(modelName, line).contains(groupEnd))
+            line++;
+        bottom.lineNumber = line - 1;
+    }
+    gui->endMacro();
+}
 
 QList<Step *> StepCamera::groupSteps()
 {

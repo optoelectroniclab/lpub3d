@@ -50,6 +50,12 @@ namespace StepCamera
     /* set the angles of a step of a step group, and of the other steps if the user wants that */
     void setGroupStep(Step *step, const CameraAnglesData &data);
 
+    /*
+     * Add the next steps to the page. They get the angles and the size of the last step of the page,
+     * the assembly images of a single step that becomes a step group are not changed.
+     */
+    void addNextSteps(Step *lastStep, const Where &topOfSteps, const Where &bottomOfSteps, int count);
+
     /* add the actions to copy and paste the angles to the menu of an assembly */
     void addToMenu(QMenu &menu, CsiItem *item);
 

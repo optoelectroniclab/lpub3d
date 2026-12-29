@@ -808,6 +808,23 @@ void LDrawFile::updateSubmodelPlacements()
     _submodelPlacements.update(LDrawModelSource(this), topLevelFile());
 }
 
+// Images that are older than the date and time of the model are created again. This is only needed
+// if the content of the steps has changed, not for settings like the position of an object.
+static bool changesSteps(const QString &line)
+{
+  static const QRegularExpression rx("^\\s*([1-5]\\s|0\\s+(STEP|ROTSTEP)\\b)");
+  return line.contains(rx);
+}
+
+static QStringList stepLines(const QStringList &contents)
+{
+  QStringList lines;
+  for (const QString &line : contents)
+    if (changesSteps(line))
+      lines << line;
+  return lines;
+}
+
 void LDrawFile::setContents(const QString &mcFileName, const QStringList &contents)
 {
   QString fileName = mcFileName.toLower();
@@ -815,7 +832,8 @@ void LDrawFile::setContents(const QString &mcFileName, const QStringList &conten
 
   if (i != _subFiles.end()) {
     i.value()._modified = true;
-    //i.value()._datetime = QDateTime::currentDateTime();
+    if (stepLines(i.value()._contents) != stepLines(contents))
+      i.value()._datetime = QDateTime::currentDateTime();
     i.value()._contents = contents;
     i.value()._changedSinceLastWrite = true;
   }
@@ -1221,7 +1239,8 @@ void LDrawFile::insertLine(const QString &mcFileName, int lineNumber, const QStr
       lineNumber--;
     i.value()._contents.insert(lineNumber,line);
     i.value()._modified = true;
- //   i.value()._datetime = QDateTime::currentDateTime();
+    if (changesSteps(line))
+      i.value()._datetime = QDateTime::currentDateTime();
     i.value()._changedSinceLastWrite = true;
   }
 }
@@ -1232,9 +1251,12 @@ void LDrawFile::replaceLine(const QString &mcFileName, int lineNumber, const QSt
   QMap<QString, LDrawSubFile>::iterator i = _subFiles.find(fileName);
 
   if (i != _subFiles.end()) {
+    const bool stepsChanged = i.value()._contents.value(lineNumber) != line &&
+                              (changesSteps(line) || changesSteps(i.value()._contents.value(lineNumber)));
     i.value()._contents[lineNumber] = line;
     i.value()._modified = true;
-//    i.value()._datetime = QDateTime::currentDateTime();
+    if (stepsChanged)
+      i.value()._datetime = QDateTime::currentDateTime();
     i.value()._changedSinceLastWrite = true;
   }
 }
@@ -1245,9 +1267,10 @@ void LDrawFile::deleteLine(const QString &mcFileName, int lineNumber)
   QMap<QString, LDrawSubFile>::iterator i = _subFiles.find(fileName);
 
   if (i != _subFiles.end()) {
+    if (changesSteps(i.value()._contents.value(lineNumber)))
+      i.value()._datetime = QDateTime::currentDateTime();
     i.value()._contents.removeAt(lineNumber);
     i.value()._modified = true;
-//    i.value()._datetime = QDateTime::currentDateTime();
     i.value()._changedSinceLastWrite = true;
   }
 }

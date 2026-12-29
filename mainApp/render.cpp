@@ -3652,11 +3652,10 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
             return false;
         }
 
-        bool DoNativeExport = O->ExportMode != EXPORT_NONE &&
-                              O->ExportMode != EXPORT_PDF  &&
-                              O->ExportMode != EXPORT_PNG  &&
-                              O->ExportMode != EXPORT_JPG  &&
-                              O->ExportMode != EXPORT_BMP;
+        // The mode is taken from the last page operation, so it can also be a mode
+        // which is no export, like PAGE_PROCESS after going through the pages.
+        bool DoNativeExport = O->ExportMode >= EXPORT_3DS_MAX &&
+                              O->ExportMode <= EXPORT_HTML_STEPS;
         if (DoNativeExport)
         {
             if (!NativeExport(O))

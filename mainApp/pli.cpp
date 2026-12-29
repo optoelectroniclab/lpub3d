@@ -1640,6 +1640,20 @@ int Pli::placePli(
   for (const QString &key : keys)
       ordered << parts[key];
 
+  // The table is read from top to bottom, so its columns begin at the top. All parts of a group
+  // (a colour) are placed before the next group begins. Parts lists are filled from the bottom.
+  const bool fromTop = bom;
+  QVector<int> group(keys.size(), 0);
+  for (int i = 1; bom && i < keys.size(); i++)
+      group[i] = group[i-1] + (sortGroup(ordered[i]) != sortGroup(ordered[i-1]));
+  int firstUnplaced = 0;
+  auto isCandidate = [&] (int i)
+  {
+      while (firstUnplaced < ordered.size() && ordered[firstUnplaced]->placed)
+          firstUnplaced++;
+      return ! ordered[i]->placed && group[i] == group[firstUnplaced];
+  };
+
   pliWidth = 0;
   pliHeight = 0;
   columnHeight = 0;
@@ -1720,7 +1734,7 @@ int Pli::placePli(
       for (i = 0; i < keys.size() && ! fits; i++) {
           part = ordered[i];
 
-          if ( ! part->placed) {
+          if (isCandidate(i)) {
               int xMargin = qMax(prevPart->csiMargin.valuePixels(XX),
                                  part->csiMargin.valuePixels(XX));
               int yMargin = qMax(prevPart->csiMargin.valuePixels(YY),
@@ -1746,9 +1760,10 @@ int Pli::placePli(
           }
       }
 
+      PliPart *besidePart = fits ? prevPart : nullptr;
       if (fits) {
           part->left = prevPart->left + prevPart->width - part->width;
-          part->bot  = 0;
+          part->bot  = fromTop ? prevPart->height - part->height : 0;
           part->placed = true;
           part->col = pliCols;
           nPlaced++;
@@ -1767,26 +1782,30 @@ int Pli::placePli(
           for (i = 0; i < keys.size() && ! overlapped; i++) {
               PliPart *part = ordered[i];
 
-              if ( ! part->placed) {
+              if (isCandidate(i)) {
 
                   int splitMargin = qMax(prevPart->topMargin,part->csiMargin.valuePixels(YY));
 
                   // dropping part down into prev part (top part is right edge, bottom left)
 
-                  const QPair<PliPart*, PliPart*> pair(prevPart, part);
+                  PliPart *lower = fromTop ? part : prevPart;
+                  PliPart *upper = fromTop ? prevPart : part;
+                  const QPair<PliPart*, PliPart*> pair(lower, upper);
                   const auto known = overlaps.constFind(pair);
-                  if (known != overlaps.constEnd()) {
+                  if (fromTop && prevPart == besidePart) {
+                      overlap = 1; // there is another part at its lower right side
+                  } else if (known != overlaps.constEnd()) {
                       overlap = known.value();
                   } else {
-                      for (overlap = 1; overlap < prevPart->height && ! overlapped; overlap++) {
-                          if (overlap > part->height) { // in over our heads?
+                      for (overlap = 1; overlap < lower->height && ! overlapped; overlap++) {
+                          if (overlap > upper->height) { // in over our heads?
                               // slide the part from the left to right until it bumps into previous
                               // part
                               for (int right = 0, left = 0;
-                                   right < part->height;
+                                   right < upper->height;
                                    right++,left++) {
-                                  if (part->rightEdge[right] + splitMargin >
-                                      prevPart->leftEdge[left+overlap-part->height]) {
+                                  if (upper->rightEdge[right] + splitMargin >
+                                      lower->leftEdge[left+overlap-upper->height]) {
                                       overlapped = true;
                                       break;
                                   }
@@ -1794,11 +1813,11 @@ int Pli::placePli(
                           } else {
                               // slide the part from the left to right until it bumps into previous
                               // part
-                              for (int right = part->height - overlap - 1, left = 0;
-                                   right < part->height && left < overlap;
+                              for (int right = upper->height - overlap - 1, left = 0;
+                                   right < upper->height && left < overlap;
                                    right++,left++) {
-                                  if (right >= 0 && part->rightEdge[right] + splitMargin >
-                                      prevPart->leftEdge[left]) {
+                                  if (right >= 0 && upper->rightEdge[right] + splitMargin >
+                                      lower->leftEdge[left]) {
                                       overlapped = true;
                                       break;
                                   }
@@ -1967,6 +1986,11 @@ int Pli::placePli(
   pliWidth += lastMargin;
 
   pliHeight = tallest;
+
+  // until here this was the distance to the top
+  for (int i = 0; fromTop && i < parts.size(); i++) {
+      ordered[i]->bot = tallest - ordered[i]->bot - ordered[i]->height;
+  }
 
   for (int i = 0; i < parts.size(); i++) {
       ordered[i]->bot += botMargin;
@@ -3968,8 +3992,9 @@ void PliBackgroundItem::change()
 
   // The new size is not exact, so keep a small distance to the edge of a page that is filled
   const qreal width = resizeBase.width(), height = resizeBase.height();
-  if ((resizeOverflow[XX] || resizeOverflow[YY]) &&
-      width * scale < resizePage.width() + 1.0 && height * scale < resizePage.height() + 1.0)
+  const bool fitPage = (resizeOverflow[XX] || resizeOverflow[YY]) &&
+      width * scale < resizePage.width() + 1.0 && height * scale < resizePage.height() + 1.0;
+  if (fitPage)
       scale = qMin(scale, 0.97 * qMin(resizePage.width() / width, resizePage.height() / height));
 
   // margins and texts keep their size, so the pictures of the parts have to change a bit more
@@ -3979,6 +4004,23 @@ void PliBackgroundItem::change()
       partScale = qMin((width * scale - fixed.width()) / (width - fixed.width()),
                        (height * scale - fixed.height()) / (height - fixed.height()));
   partScale = qMax(partScale, scale / 2.0);
+
+  QSizeF newSize = resizeBase.size() * scale;
+  if (fitPage && pli->bom) {
+      // The parts are arranged in another way at the new size, so look at the result. It has the
+      // columns that match the page best, or the number of columns that is set
+      ConstrainData fitData = constrainData;
+      if (fitData.type != ConstrainData::PliConstrainColumns)
+          fitData.type = ConstrainData::PliConstrainSquare;
+      for (int i = 0; i < 20; i++) {
+          const PliLayout layout = pli->scaledLayout(partScale, fitData);
+          newSize = QSizeF(layout.width, layout.height);
+          constrainData.constraint.columns = layout.columns;
+          if (layout.width <= 0.97 * resizePage.width() && layout.height <= 0.97 * resizePage.height())
+              break;
+          partScale *= 0.97;
+      }
+  }
 
   FloatMeta scaleMeta = pli->pliMeta.modelScale;
   scaleMeta.setValue(float(qreal(scaleMeta.value()) * partScale));
@@ -3994,7 +4036,7 @@ void PliBackgroundItem::change()
       pli->pliMeta.constrain.setValue(constrainData);
   }
 
-  storeSize(resizeBase.size() * scale, keepColumns, &scaleMeta);
+  storeSize(newSize, keepColumns, &scaleMeta);
 }
 
 // Write the size and, if the placement alone does not keep the parts list where it is now, its position

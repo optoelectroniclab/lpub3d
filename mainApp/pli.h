@@ -168,7 +168,8 @@ class Callout;
 // one possible arrangement of the parts in columns
 struct PliLayout
 {
-    int wideLimit  = 0; // parts that are wider than this are placed first, 0 if there is no limit
+    int wideLimit  = 0; // parts that are wider than this are placed together, 0 if there is no limit
+    int wideOrder  = 0; // where they are placed within the parts of a colour
     int constraint = 0; // height available for the columns
     int columns    = 0;
     int width      = 0;
@@ -194,6 +195,8 @@ class Pli : public Placement {
     const QVector<PliLayout> &findLayouts();
     PliLayout selectLayout(const ConstrainData &constrain);
     void placeLayout(PliLayout &layout);
+    QString sortGroup(const PliPart *part);
+    QList<QString> layoutKeys(const PliLayout &layout);
 
   public:
     PlacementType      parentRelativeType;
@@ -295,6 +298,7 @@ class Pli : public Placement {
     int  addPli (int, QGraphicsItem *);
     QMap<int, int> columnWidths(); // the possible numbers of columns, and how wide the parts list then is
     QSizeF fixedSize() const;      // part of the size that does not depend on the scale of the parts
+    PliLayout scaledLayout(qreal scale, const ConstrainData &constrain); // if the pictures are scaled by this
 
     void placeCols(QList<QString> &);
     bool initAnnotationString();

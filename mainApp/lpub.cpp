@@ -466,7 +466,11 @@ void Gui::cyclePageDisplay(const int inputPageNum, bool silent/*true*/, bool fil
 
   PageDirection move = PAGE_NO_DIRECTION;
   bool saveCycleEachPage = Preferences::cycleEachPage;
-  bool cycleEachPage  = (fileReload || cyclePages || saveCycleEachPage || Preferences::buildModEnabled);
+  // these need all pages from the first one
+  bool fromFirstPage  = (fileReload || cyclePages || Preferences::buildModEnabled);
+  // the preference is for navigating forward by more than one page, not for showing the page again after a change
+  bool jumpForward    = goToPageNum - Gui::displayPageNum > 1;
+  bool cycleEachPage  = (fromFirstPage || (saveCycleEachPage && (jumpForward || !silent)));
   bool atStartOfPages = (Gui::displayPageNum == 1 + Gui::pa && goToPageNum == 1 + Gui::pa);
 
   auto setDirection = [&] (PageDirection &move)
@@ -548,7 +552,6 @@ void Gui::cyclePageDisplay(const int inputPageNum, bool silent/*true*/, bool fil
   QElapsedTimer t;
   t.start();
 
-  int saveCycleDisplayPageNum = Gui::displayPageNum;
   if (fileReload) {
     QString const saveCyclePageLineEdit = setPageLineEdit->text();
     if (!gui->openFile(Gui::curFile)) {
@@ -560,16 +563,19 @@ void Gui::cyclePageDisplay(const int inputPageNum, bool silent/*true*/, bool fil
   }
 
   if (cycleEachPage && !atStartOfPages) {
-    if (!Gui::m_lastDisplayedPage)
-      goToPageNum = saveCycleDisplayPageNum;
-    Gui::displayPageNum = 1 + Gui::pa;
+    if (fromFirstPage || !jumpForward)
+      Gui::displayPageNum = 1 + Gui::pa;
     if (move == PAGE_NO_DIRECTION)
       setDirection(move);
     if (move > PAGE_NEXT) {
+      if (!fileReload) // the last page to process is taken from here
+        gui->setPageLineEdit->setText(QString("%1 of %2").arg(goToPageNum).arg(Gui::maxPages));
       cycleDisplay();
       gui->enableActions();
-    } else
+    } else {
+      Gui::displayPageNum = goToPageNum;
       Gui::displayPage();
+    }
   } else {
     Gui::displayPageNum = goToPageNum;
     Gui::displayPage();

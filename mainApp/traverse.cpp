@@ -2769,7 +2769,7 @@ int Gui::drawPage(
                                 break;
                             } // divider type
 
-                            step->placeRotateIcon = rotateIcon;
+                            step->placeRotateIcon = rotateIcon && step->rotateIconMeta.display.value();
 
                             if (returnValue != HitNothing)
                                 emit gui->messageSig(LOG_ERROR, tr("Create CSI failed to create file."));

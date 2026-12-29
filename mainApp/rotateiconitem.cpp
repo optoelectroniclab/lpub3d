@@ -23,6 +23,7 @@
 #include <QAction>
 #include <QGraphicsRectItem>
 #include <QGraphicsSceneContextMenuEvent>
+#include <QKeyEvent>
 #include "rotateiconitem.h"
 #include "backgrounditem.h"
 #include "commonmenus.h"
@@ -455,6 +456,28 @@ void RotateIconItem::setFlag(GraphicsItemFlag flag, bool value)
   QGraphicsItem::setFlag(flag,value);
 }
 
+/*
+ * Hide the icon of this step only. 'Insert Rotate Model Symbol' shows it again.
+ */
+void RotateIconItem::hideIcon()
+{
+  display.setValue(false);
+  beginMacro("HideRotateIcon");
+  setMetaOfStep(step->topOfStep(),step->bottomOfStep(),&display);
+  endMacro();
+}
+
+void RotateIconItem::keyPressEvent(QKeyEvent *event)
+{
+  const Qt::KeyboardModifiers mods = event->modifiers() & ~Qt::KeypadModifier;
+  if (event->key() == Qt::Key_Delete && mods == Qt::NoModifier && step) {
+      event->accept();
+      hideIcon();
+      return; // the page is redrawn, do not touch this item anymore
+  }
+  event->ignore();
+}
+
 void RotateIconItem::contextMenuEvent(
     QGraphicsSceneContextMenuEvent *event)
 {
@@ -562,9 +585,7 @@ void RotateIconItem::contextMenuEvent(
                     bottom,
                     &margin);
     } else if (selectedAction == displayAction) {
-      changeBool(top,
-                 bottom,
-                 &display);
+      hideIcon();
     } else if (selectedAction == editRotateIconArrowAction) {
       changeBorder(QObject::tr("%1 Arrows").arg(name),
                    top,

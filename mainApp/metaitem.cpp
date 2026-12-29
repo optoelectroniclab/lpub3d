@@ -3200,10 +3200,26 @@ void MetaItem::insertRotateIcon(Step *step)
     emit gui->messageSig(LOG_INFO_STATUS,QObject::tr("This page has no step without a rotate model symbol."));
     return;
   }
-  Where insertPosition = step->topOfStep();
-  if (insertPosition.modelName == lpub->ldrawFile.topLevelFile() && insertPosition.lineNumber < 2)
-    scanPastGlobal(insertPosition);
-  appendMeta(insertPosition,"0 !LPUB INSERT ROTATE_ICON");
+  // the icon can be there, but hidden
+  const Where top = step->topOfStep(), bottom = step->bottomOfStep();
+  bool exists = false;
+  static const QRegularExpression insertRx("^\\s*0\\s+!LPUB\\s+INSERT\\s+ROTATE_ICON\\b");
+  for (Where walk = top; walk.lineNumber <= bottom.lineNumber && walk.lineNumber < lpub->ldrawFile.size(walk.modelName); ++walk)
+    exists |= lpub->ldrawFile.readLine(walk.modelName,walk.lineNumber).contains(insertRx);
+
+  beginMacro("InsertRotateIcon");
+  BoolMeta display = step->rotateIconMeta.display;
+  if (!display.value()) {
+    display.setValue(true);
+    setMetaOfStep(top,bottom,&display);
+  }
+  if (!exists) {
+    Where insertPosition = top;
+    if (insertPosition.modelName == lpub->ldrawFile.topLevelFile() && insertPosition.lineNumber < 2)
+      scanPastGlobal(insertPosition);
+    appendMeta(insertPosition,"0 !LPUB INSERT ROTATE_ICON");
+  }
+  endMacro();
 }
 
 void MetaItem::insertPicture()

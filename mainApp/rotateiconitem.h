@@ -75,6 +75,8 @@ public:
 
 protected:
   virtual void change();
+  void hideIcon();
+  void keyPressEvent(QKeyEvent *event) override;
   void contextMenuEvent(QGraphicsSceneContextMenuEvent *event);
   void mousePressEvent(QGraphicsSceneMouseEvent *event);
   void mouseMoveEvent(QGraphicsSceneMouseEvent *event);

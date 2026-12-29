@@ -306,6 +306,23 @@ QString GuiTestServer::execute(const QStringList &request)
                                                                   widget->mapToGlobal(position)));
         return "ok";
     }
+    if (command == "key") { // widget, key as in QKeySequence: also works if the window is in the background
+        QWidget *widget = qobject_cast<QWidget *>(object(name));
+        const QKeySequence keys(request.value(2));
+        if (!widget || keys.isEmpty())
+            return "error: no widget or key";
+#if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
+        const int key = keys[0].key();
+        const Qt::KeyboardModifiers modifiers = keys[0].keyboardModifiers();
+#else
+        const int key = keys[0] & ~int(Qt::KeyboardModifierMask);
+        const Qt::KeyboardModifiers modifiers = Qt::KeyboardModifiers(keys[0] & int(Qt::KeyboardModifierMask));
+#endif
+        QCoreApplication::postEvent(widget, new QFocusEvent(QEvent::FocusIn));
+        QCoreApplication::postEvent(widget, new QKeyEvent(QEvent::KeyPress, key, modifiers));
+        QCoreApplication::postEvent(widget, new QKeyEvent(QEvent::KeyRelease, key, modifiers));
+        return "ok";
+    }
     if (command == "drag") {
         // without movement it is a mouse click
         QWidget *widget = qobject_cast<QWidget *>(object(name));

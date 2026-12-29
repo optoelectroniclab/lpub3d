@@ -786,7 +786,7 @@ int Gui::addGraphicsPageItems(
                     // add the RotateIcon graphically to the scene
 
                     RotateIconItem *rotateIcon = nullptr;
-                    if (step->placeRotateIcon && page->meta.LPub.rotateIcon.display.value()) {
+                    if (step->placeRotateIcon) {
                         step->rotateIcon.sizeit();
                         rotateIcon =
                                 new RotateIconItem(

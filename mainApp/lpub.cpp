@@ -56,6 +56,7 @@
 #include "ranges_element.h"
 #include "updatecheck.h"
 #include "step.h"
+#include "csiitem.h"
 #include "stepparts.h"
 #include "texteditdialog.h"
 #include "stickerparts.h"
@@ -450,6 +451,7 @@ void Gui::displayPage()
 
 void Gui::cyclePageDisplay(const int inputPageNum, bool silent/*true*/, bool fileReload/*false*/, bool isEditor, bool cyclePages)
 {
+  CsiItem::finishRotateView();
   int goToPageNum = inputPageNum;
 
   // check if possible to load last opened page

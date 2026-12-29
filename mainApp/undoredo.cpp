@@ -16,6 +16,7 @@
 ****************************************************************************/
 
 #include "lpub.h"
+#include "csiitem.h"
 #include "pagecount.h"
 #include "commands.h"
 #include "editwindow.h"
@@ -137,6 +138,7 @@ void Gui::setBuildModClearStepKey(const QString &text)
 
 void Gui::undo()
 {
+  CsiItem::finishRotateView();
   PageCount::wait();
   if (undoStack->undoText() == "commandEdit" && editWindow->updateEnabled()) {
       emit editWindow->triggerUndoSig();
@@ -162,6 +164,7 @@ void Gui::undo()
 
 void Gui::redo()
 {
+  CsiItem::finishRotateView();
   PageCount::wait();
   if (undoStack->redoText() == "commandEdit" && !editWindow->updateEnabled()) {
       emit editWindow->triggerRedoSig();

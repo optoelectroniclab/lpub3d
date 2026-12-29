@@ -29,6 +29,7 @@
 #include "paths.h"
 #include "threadworkers.h"
 #include "messageboxresizable.h"
+#include "csiitem.h"
 #include "separatorcombobox.h"
 #include "metagui.h"
 #include "lc_profile.h"
@@ -761,6 +762,7 @@ int Gui::whichFile(int option) {
 
 void Gui::save()
 {
+  CsiItem::finishRotateView();
   gui->disableWatcher();
 
   QString file = Gui::curFile;
@@ -778,6 +780,7 @@ void Gui::save()
 
 void Gui::saveAs()
 {
+  CsiItem::finishRotateView();
   gui->disableWatcher();
 
   QString file = Gui::curFile;
@@ -815,6 +818,7 @@ void Gui::saveAs()
 
 void Gui::saveCopy()
 {
+  CsiItem::finishRotateView();
     QString file = Gui::curFile;
     if (gui->whichFile(OPT_SAVE_COPY) == OPT_USE_INCLUDE)
         file = Gui::curSubFile;
@@ -841,6 +845,7 @@ void Gui::saveCopy()
 
 bool Gui::maybeSave(bool prompt, int sender /*SaveOnNone=0*/)
 {
+  CsiItem::finishRotateView();
   QString senderLabel;
   bool proceed = true;
   SaveOnSenderType saveSender = SaveOnSenderType(sender);

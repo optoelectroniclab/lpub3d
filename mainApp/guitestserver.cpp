@@ -339,6 +339,19 @@ QString GuiTestServer::execute(const QStringList &request)
             post(QEvent::MouseButtonRelease, to, Qt::RightButton, Qt::NoButton);
             return "ok";
         }
+        if (request.value(6) == "press" || request.value(6) == "move" || request.value(6) == "release") {
+            const bool press = request.value(6) == "press", move = request.value(6) == "move";
+            post(press ? QEvent::MouseButtonPress : move ? QEvent::MouseMove : QEvent::MouseButtonRelease, to,
+                 move ? Qt::NoButton : Qt::LeftButton, press || move ? Qt::LeftButton : Qt::NoButton);
+            return "ok";
+        }
+        if (request.value(6) == "double") {
+            post(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+            post(QEvent::MouseButtonRelease, from, Qt::LeftButton, Qt::NoButton);
+            post(QEvent::MouseButtonDblClick, from, Qt::LeftButton, Qt::LeftButton);
+            post(QEvent::MouseButtonRelease, from, Qt::LeftButton, Qt::NoButton);
+            return "ok";
+        }
         post(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
         const int steps = from == to ? 0 : 10;
         for (int i = 1; i <= steps; i++)

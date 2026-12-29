@@ -90,6 +90,8 @@ public:
 
   // store new camera angles for this image only
   void storeCameraAngles(CameraAnglesMeta cameraAngles);
+  /* store the rotation if the 3D view on the page is open, before the model is saved or changed */
+  static void finishRotateView();
 
 protected:
   void previewCsi(bool useDockable = false);

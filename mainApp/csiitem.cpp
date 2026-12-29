@@ -405,6 +405,11 @@ protected:
             if (!inside)
                 finishLater(true);  // let the event through
             break;
+        case QEvent::MouseButtonRelease:
+            // the rotation can be saved, it is stored before
+            if (inside && isRotated())
+                lpub->getAct("saveAct.1")->setEnabled(true);
+            break;
         case QEvent::KeyPress: {
             const int key = static_cast<QKeyEvent *>(event)->key();
             if (key == Qt::Key_Escape) {
@@ -424,29 +429,44 @@ protected:
     }
 
 private:
+    bool isRotated() const
+    {
+        float latitude = 0.0f, longitude = 0.0f, distance;
+        mPreview->GetCamera()->GetAngles(latitude, longitude, distance);
+        return std::isfinite(latitude) && std::isfinite(longitude) &&
+                (qAbs(latitude  - mStartLatitude)  >= 0.5f ||
+                 qAbs(longitude - mStartLongitude) >= 0.5f);
+    }
+
     void finishLater(bool accept)
     {
         if (mFinishing)
             return;
         mFinishing = true;
-        QTimer::singleShot(0, this, [this, accept] { finish(accept); });
+        mAccept = accept;
+        QTimer::singleShot(0, this, [this] { finish(); });
     }
 
-    void finish(bool accept)
+public:
+    void finish()
     {
+        // it can already be closed by finishRotateView
+        if (!mWidget)
+            return;
+        mFinishing = true;
+        const bool accept = mAccept;
+
         float latitude = 0.0f, longitude = 0.0f, distance;
         mPreview->GetCamera()->GetAngles(latitude, longitude, distance);
+        const bool changed = isRotated();
 
         // the widget owns the preview
         mWidget->hide();
         mWidget->deleteLater();
         mWidget = nullptr;
         mPreview = nullptr;
-
-        const bool valid = std::isfinite(latitude) && std::isfinite(longitude);
-        const bool changed = valid &&
-                (qAbs(latitude  - mStartLatitude)  >= 0.5f ||
-                 qAbs(longitude - mStartLongitude) >= 0.5f);
+        if (active == this)
+            active = nullptr;
 
         if (accept && changed) {
             CameraAnglesData data = mCameraAngles.value();
@@ -464,6 +484,7 @@ private:
         deleteLater();
     }
 
+private:
     QGraphicsView    *mView;
     lcViewWidget     *mWidget;
     lcPreview        *mPreview;
@@ -474,9 +495,16 @@ private:
     float             mStartLatitude  = 0.0f;
     float             mStartLongitude = 0.0f;
     bool              mFinishing      = false;
+    bool              mAccept         = true;
 };
 
 CsiRotateView *CsiRotateView::active = nullptr;
+
+void CsiItem::finishRotateView()
+{
+    if (CsiRotateView::active)
+        CsiRotateView::active->finish();
+}
 
 void CsiItem::storeCameraAngles(CameraAnglesMeta cameraAngles)
 {

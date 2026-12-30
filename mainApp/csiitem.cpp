@@ -601,7 +601,7 @@ void CsiItem::startRotateView()
         preview->GetCamera()->GetAngles(latitude, longitude, distance);
         preview->SetViewpointLatLon(cameraAngles.value(0), cameraAngles.value(1), distance, false/*ApplyZoomExtents*/);
     }
-    preview->SetProjection(step->csiStepMeta.isOrtho.value());
+    preview->SetProjection(StepCamera::isOrtho(step->csiStepMeta.isOrtho));
     preview->ZoomExtents();
 
     const bool assembledImage = isAssembledImage();

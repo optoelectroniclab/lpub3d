@@ -57,6 +57,7 @@
 #include "lc_view.h"
 #include "camera.h"
 #include "partmarks.h"
+#include "stepcamera.h"
 #include "lc_qhtmldialog.h"
 #include "lc_partselectionwidget.h"
 
@@ -2864,7 +2865,7 @@ int Native::renderCsi(
   float cameraFoV      = meta.LPub.assem.cameraFoV.value();
   float cameraZNear    = meta.LPub.assem.cameraZNear.value();
   float cameraZFar     = meta.LPub.assem.cameraZFar.value();
-  bool  isOrtho        = meta.LPub.assem.isOrtho.value();
+  bool  isOrtho        = StepCamera::isOrtho(meta.LPub.assem.isOrtho);
   bool  customViewpoint= meta.LPub.assem.cameraAngles.customViewpoint();
   bool  fadeParts      = meta.LPub.assem.fadeSteps.enable.value();
   bool  highlightParts = meta.LPub.assem.highlightStep.enable.value();
@@ -2888,7 +2889,7 @@ int Native::renderCsi(
     cameraFoV          = meta.LPub.callout.csi.cameraFoV.value();
     cameraZNear        = meta.LPub.callout.csi.cameraZNear.value();
     cameraZFar         = meta.LPub.callout.csi.cameraZFar.value();
-    isOrtho            = meta.LPub.callout.csi.isOrtho.value();
+    isOrtho            = StepCamera::isOrtho(meta.LPub.callout.csi.isOrtho);
     fadeParts          = meta.LPub.callout.csi.fadeSteps.enable.value();
     highlightParts     = meta.LPub.callout.csi.highlightStep.enable.value();
     lpubFade           = meta.LPub.callout.csi.fadeSteps.lpubFade.value();
@@ -2910,7 +2911,7 @@ int Native::renderCsi(
     cameraFoV          = meta.LPub.multiStep.csi.cameraFoV.value();
     cameraZNear        = meta.LPub.multiStep.csi.cameraZNear.value();
     cameraZFar         = meta.LPub.multiStep.csi.cameraZFar.value();
-    isOrtho            = meta.LPub.multiStep.csi.isOrtho.value();
+    isOrtho            = StepCamera::isOrtho(meta.LPub.multiStep.csi.isOrtho);
     fadeParts          = meta.LPub.multiStep.csi.fadeSteps.enable.value();
     highlightParts     = meta.LPub.multiStep.csi.highlightStep.enable.value();
     lpubFade           = meta.LPub.multiStep.csi.fadeSteps.lpubFade.value();
@@ -3327,7 +3328,7 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
 
     bool ZoomExtents      = O->ZoomExtents;
     bool DefaultCamera    = O->CameraName.isEmpty();
-    bool IsOrtho          = DefaultCamera ? Preferences.mNativeProjection : O->IsOrtho;
+    bool IsOrtho          = DefaultCamera && O->ImageType != Options::CSI ? Preferences.mNativeProjection : O->IsOrtho;
     bool UsingViewpoint   = Preferences.mNativeViewpoint < ViewPointCompare || HasCameraView;
     bool UsingTransform   = O->Position.isPopulated() && O->UpVector.isPopulated();
     bool UsingTarget      = O->Target.isPopulated();
@@ -3392,6 +3393,7 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
                 ActiveView->SetViewpointLatLon(O->Latitude, O->Longitude, O->CameraDistance);
             else
                 ActiveView->SetViewpoint(Viewpoint);
+            ActiveView->SetProjection(IsOrtho);
         }
         else
         {

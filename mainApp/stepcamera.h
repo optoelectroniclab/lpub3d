@@ -12,6 +12,13 @@
  * Camera angles of the assembly images: copy and paste them, and change them
  * for all steps of a step group.
  *
+ * The projection can be set for every step, also in step groups and callouts:
+ *
+ *   0 !LPUB ASSEM CAMERA_ORTHOGRAPHIC LOCAL <TRUE|FALSE>
+ *   0 !LPUB MULTI_STEP ASSEM ... , 0 !LPUB CALLOUT ASSEM ...
+ *
+ * Without this line it is the projection of the preferences. Native renderer only.
+ *
  ***************************************************************************/
 
 #ifndef STEPCAMERA_H
@@ -22,6 +29,7 @@
 #include "metatypes.h"
 #include "where.h"
 
+class BoolMeta;
 class CsiItem;
 class QAction;
 class QMenu;
@@ -30,6 +38,9 @@ class Step;
 namespace StepCamera
 {
     enum Scope { Cancelled, OnlyThisStep, AllSteps };
+
+    /* true for orthographic: the projection of the step, or of the preferences if the step has none */
+    bool isOrtho(BoolMeta &projection);
 
     /* the steps of the step group on the page, from first to last. Empty if there is no step group. */
     QList<Step *> groupSteps();
@@ -56,7 +67,7 @@ namespace StepCamera
      */
     void addNextSteps(Step *lastStep, const Where &topOfSteps, const Where &bottomOfSteps, int count);
 
-    /* add the actions to copy and paste the angles to the menu of an assembly */
+    /* add the actions to copy and paste the angles, and to set the projection, to the menu of an assembly */
     void addToMenu(QMenu &menu, CsiItem *item);
 
     /* returns true if the action was created by addToMenu, and performs it */

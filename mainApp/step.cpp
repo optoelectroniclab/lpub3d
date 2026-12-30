@@ -45,6 +45,7 @@
 #include "ldrawfiles.h"
 #include "lc_application.h"
 #include "imageoutline.h"
+#include "stepcamera.h"
 #include "submodelusage.h"
 #include "positionlock.h"
 #include "submodelpages.h"
@@ -364,6 +365,9 @@ int Step::createCsi(
   QString key = QString("%1_%2").arg(keyPart1, keyPart2);
 
   // populate png name
+  // the same step can have another projection in a callout
+  if (nativeRenderer && StepCamera::isOrtho(csiStepMeta.isOrtho))
+      key.append("_ORTHO");
   pngName = QDir::toNativeSeparators(QString("%1%2%3.png").arg(csiPngFilePath, QDir::separator(), key));
 
   // image path max length check - warning when approaching and hard stop when exceeded.
@@ -624,7 +628,7 @@ int Step::createCsi(
       viewerOptions->CameraName     = csiStepMeta.cameraName.value();
       viewerOptions->FoV            = csiStepMeta.cameraFoV.value();
       viewerOptions->ImageFileName  = pngName;
-      viewerOptions->IsOrtho        = csiStepMeta.isOrtho.value();
+      viewerOptions->IsOrtho        = StepCamera::isOrtho(csiStepMeta.isOrtho);
       viewerOptions->Viewpoint      = static_cast<int>(csiStepMeta.cameraAngles.cameraView());
       viewerOptions->CustomViewpoint= customViewpoint;
       viewerOptions->Latitude       = cameraAngles.value(0);

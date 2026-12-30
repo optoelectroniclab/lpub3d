@@ -15,6 +15,9 @@
 #include <QPushButton>
 #include <QRegularExpression>
 
+#include "lc_global.h"
+#include "lc_application.h"
+
 #include "callout.h"
 #include "csiitem.h"
 #include "lpub.h"
@@ -27,7 +30,7 @@ namespace
 
 const char CameraProperty[] = "stepCamera";
 
-enum CameraAction { CopyAngles = 1, PasteAngles };
+enum CameraAction { CopyAngles = 1, PasteAngles, DefaultProjection, Perspective, Orthographic, GroupProjection };
 
 bool             copied = false;
 CameraAnglesData copiedAngles;
@@ -59,6 +62,58 @@ void setStep(Step *step, const CameraAnglesData &data)
     lpub->mi.setMetaOfStep(step->topOfStep(), step->bottomOfStep(), &meta);
 }
 
+bool isDefined(BoolMeta &projection)
+{
+    return projection.here().modelName != QLatin1String("undefined");
+}
+
+/* the image of a submodel that is an inset, its settings are in the model that shows it */
+bool isInset(Step *step)
+{
+    Callout *callout = step->calledOut ? step->callout() : nullptr;
+    return callout && callout->meta.LPub.callout.begin.value() != CalloutBeginMeta::Unassembled;
+}
+
+/* the lines with the settings of this assembly image */
+Where topOfSettings(Step *step)
+{
+    return isInset(step) ? step->callout()->topOfCallout() : step->topOfStep();
+}
+
+Where bottomOfSettings(Step *step)
+{
+    return isInset(step) ? step->callout()->bottomOfCallout() : step->bottomOfStep();
+}
+
+/* the projection is set only for this step */
+bool hasProjection(Step *step)
+{
+    BoolMeta &projection = step->csiStepMeta.isOrtho;
+    const Where here = projection.here(), top = topOfSettings(step), bottom = bottomOfSettings(step);
+    return projection.pushed && here.modelName == top.modelName &&
+           here.lineNumber >= top.lineNumber && here.lineNumber <= bottom.lineNumber;
+}
+
+/* set the projection of a step, or remove it to use the default */
+void setProjection(Step *step, bool individual, bool ortho)
+{
+    const bool exists = hasProjection(step);
+    BoolMeta projection = step->csiStepMeta.isOrtho;
+    if (!individual) {
+        if (exists)
+            lpub->mi.deleteMeta(projection.here());
+        return;
+    }
+    if (exists && projection.value() == ortho)
+        return;
+    projection.setValue(ortho);
+    const Where top = topOfSettings(step);
+    if (isInset(step) && !exists)
+        lpub->mi.appendMeta(top, projection.format(true/*local*/, false/*global*/));    // before the line of the submodel
+    else
+        lpub->mi.setMetaOfStep(top, bottomOfSettings(step), &projection);
+}
+
 /* the settings of a step in a step group, these are not the settings of a single step */
 QStringList groupStepLines(Step *step)
 {
@@ -66,7 +121,13 @@ QStringList groupStepLines(Step *step)
     angles.setValue(step->csiStepMeta.cameraAngles.value());
     FloatMeta scale = lpub->page.meta.LPub.multiStep.csi.modelScale;
     scale.setValue(step->csiStepMeta.modelScale.value());
-    return { angles.format(true/*local*/, false/*global*/), scale.format(true/*local*/, false/*global*/) };
+    QStringList lines = { angles.format(true/*local*/, false/*global*/), scale.format(true/*local*/, false/*global*/) };
+    if (isDefined(step->csiStepMeta.isOrtho)) {
+        BoolMeta projection = lpub->page.meta.LPub.multiStep.csi.isOrtho;
+        projection.setValue(step->csiStepMeta.isOrtho.value());
+        lines << projection.format(true/*local*/, false/*global*/);
+    }
+    return lines;
 }
 
 /*
@@ -75,7 +136,7 @@ QStringList groupStepLines(Step *step)
  */
 int setGroupStepLines(const QString &modelName, int first, int last, const QStringList &newLines)
 {
-    static const QRegularExpression setting("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+ASSEM\\s+(CAMERA_ANGLES|MODEL_SCALE)\\s+LOCAL\\b");
+    static const QRegularExpression setting("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+ASSEM\\s+(CAMERA_ANGLES|MODEL_SCALE|CAMERA_ORTHOGRAPHIC)\\s+LOCAL\\b");
     static const QRegularExpression content("^\\s*([1-5]\\s|0\\s+(MLCAD|GHOST|BUFEXCHG|SYNTH|!?LEOCAD\\s+GROUP)\\b|"
                                             "0\\s+!?LPUB\\s+(PART_|(?!MULTI_STEP\\b).*\\bBEGIN\\b))");
     static const QRegularExpression callout("^\\s*0\\s+!?LPUB\\s+CALLOUT\\s+(BEGIN|END)\\b");
@@ -105,6 +166,11 @@ int setGroupStepLines(const QString &modelName, int first, int last, const QStri
 }
 
 } // namespace
+
+bool StepCamera::isOrtho(BoolMeta &projection)
+{
+    return isDefined(projection) ? projection.value() : lcGetPreferences().mNativeProjection != 0;
+}
 
 void StepCamera::addNextSteps(Step *lastStep, const Where &topOfSteps, const Where &bottomOfSteps, int count)
 {
@@ -237,12 +303,41 @@ void StepCamera::addToMenu(QMenu &menu, CsiItem *item)
     QAction *copy = menu.addAction(QIcon(":/resources/copy.png"), QObject::tr("Copy Camera Angles"));
     copy->setStatusTip(QObject::tr("Copy the camera angles of this assembly, to use them for another one"));
     copy->setProperty(CameraProperty, int(CopyAngles));
-    if (!copied)
-        return;
-    QAction *paste = menu.addAction(QIcon(":/resources/paste.png"), QObject::tr("Paste Camera Angles (%1, %2)")
-                                    .arg(double(copiedAngles.angles[0])).arg(double(copiedAngles.angles[1])));
-    paste->setStatusTip(QObject::tr("Use the copied camera angles for this assembly"));
-    paste->setProperty(CameraProperty, int(PasteAngles));
+    if (copied) {
+        QAction *paste = menu.addAction(QIcon(":/resources/paste.png"), QObject::tr("Paste Camera Angles (%1, %2)")
+                                        .arg(double(copiedAngles.angles[0])).arg(double(copiedAngles.angles[1])));
+        paste->setStatusTip(QObject::tr("Use the copied camera angles for this assembly"));
+        paste->setProperty(CameraProperty, int(PasteAngles));
+    }
+
+    Step *step = item->step;
+    const bool individual = hasProjection(step);
+    const bool ortho = isOrtho(step->csiStepMeta.isOrtho);
+    const QString names[2] = { QObject::tr("Perspective"), QObject::tr("Orthographic") };
+    QMenu *projection = menu.addMenu(QObject::tr("Camera Projection"));
+    projection->setEnabled(Preferences::preferredRenderer == RENDERER_NATIVE);
+    const auto add = [projection] (const QString &text, int type, bool checked, const QString &tip) {
+        QAction *action = projection->addAction(text);
+        action->setCheckable(true);
+        action->setChecked(checked);
+        action->setStatusTip(tip);
+        action->setProperty(CameraProperty, type);
+    };
+    add(individual ? QObject::tr("Default") : QObject::tr("Default (%1)").arg(names[ortho]), DefaultProjection, !individual,
+        QObject::tr("Use the same projection as the other steps, it is set in the preferences"));
+    add(names[0], Perspective, individual && !ortho, QObject::tr("Show this step in perspective: distant parts are smaller"));
+    add(names[1], Orthographic, individual && ortho, QObject::tr("Show this step without perspective: parallel edges stay parallel"));
+
+    const QList<Step *> steps = groupSteps();
+    bool different = false;
+    for (Step *other : steps)
+        different |= isOrtho(other->csiStepMeta.isOrtho) != ortho;
+    if (steps.contains(step) && different) {
+        projection->addSeparator();
+        QAction *all = projection->addAction(QObject::tr("Use for All Steps of This Group"));
+        all->setStatusTip(QObject::tr("Use the projection of this step for all steps of the step group"));
+        all->setProperty(CameraProperty, int(GroupProjection));
+    }
 }
 
 bool StepCamera::trigger(QAction *action, CsiItem *item)
@@ -254,6 +349,20 @@ bool StepCamera::trigger(QAction *action, CsiItem *item)
     if (type == CopyAngles) {
         copiedAngles = step->csiStepMeta.cameraAngles.value();
         copied = true;
+    } else if (type == GroupProjection) {
+        const bool individual = hasProjection(step), ortho = isOrtho(step->csiStepMeta.isOrtho);
+        const QList<Step *> steps = groupSteps();
+        gui->beginMacro("CameraProjection");
+        for (int i = steps.size() - 1; i >= 0; i--)     // the lines above keep their numbers
+            setProjection(steps[i], individual, ortho);
+        gui->endMacro();
+    } else if (type != PasteAngles) {
+        const bool individual = type != DefaultProjection;
+        if (individual == hasProjection(step) && (!individual || step->csiStepMeta.isOrtho.value() == (type == Orthographic)))
+            return true;
+        gui->beginMacro("CameraProjection");
+        setProjection(step, individual, type == Orthographic);
+        gui->endMacro();
     } else if (groupSteps().contains(step)) {
         setGroupStep(step, copiedAngles);
     } else if (!sameAngles(step->csiStepMeta.cameraAngles.value(), copiedAngles)) {

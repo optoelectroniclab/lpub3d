@@ -2026,7 +2026,7 @@ void Gui::applyCameraSettings()
             currentStep->mi(it)->setMetaAlt(newCommand ? top : cameraMeta.cameraFoV.here(), metaString, newCommand);
         }
 
-        if (Camera->IsOrtho() != cameraMeta.isOrtho.value()) {
+        if (Camera->IsOrtho() != StepCamera::isOrtho(cameraMeta.isOrtho)) {
             clearStepCache = true;
             cameraMeta.isOrtho.setValue(Camera->IsOrtho());
             metaString = cameraMeta.isOrtho.format(true,false);

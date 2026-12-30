@@ -51,6 +51,8 @@
 #include "color.h"
 
 #include <QCryptographicHash>
+#include <QImageReader>
+#include <QPainter>
 #include <QDateTime>
 #include <QSet>
 
@@ -784,6 +786,8 @@ int Step::createCsi(
                                       .arg(rendererNames[Render::getRenderer()], QFileInfo(pngName).fileName()));
                  pngName = QString(":/resources/missingimage.png");
                  /*f*/rc = -1;
+             } else if (nativeRenderer) {
+                 addPartsInPlace(addLine, csiParts, meta, nType);
              }
          //    return frc;
          //});
@@ -901,6 +905,18 @@ QImage Step::renderOutlineMask(
     emit gui->messageSig(LOG_ERROR,QObject::tr("Cannot render the outline of parts in %1.").arg(top.modelName));
     return mask;
   }
+  // the assembly image can be larger, if it also has parts in their place
+  const QSize size = QImageReader(pngName).size();
+  const PartMarks::Projection projection = PartMarks::Projection::read(pngName);
+  const PartMarks::Projection maskProjection = PartMarks::Projection::fromText(mask.text(PartMarks::TextKey));
+  if (projection.isValid() && maskProjection.isValid() && size.isValid() && size != mask.size()) {
+    QImage larger(size, QImage::Format_Grayscale8);
+    larger.fill(0);
+    QPainter painter(&larger);
+    painter.drawImage(projection.origin(maskProjection), mask);
+    painter.end();
+    mask = larger;
+  }
   mask.setText("Key",key);
   mask.save(maskName);
   return mask;
@@ -918,6 +934,51 @@ void Step::modelAxes(double directions[3][3], QString const &addLine)
   for (int axis = 0; axis < 3; axis++)
     for (int i = 0; i < 3; i++)
       directions[axis][i] = (coordinate(axes[axis + 1], i) - coordinate(axes[0], i)) / unit;
+}
+
+void Step::addPartsInPlace(
+    QString      const &addLine,
+    QStringList  const &csiParts,
+    Meta               &meta,
+    int                 nType)
+{
+  if (Gui::exportingObjects() || Gui::m_partListCSIFile || ! viewerOptions)
+    return;
+
+  // one image for every transparency
+  QVector<double> transparencies;
+  for (const PartMark &mark : placeMarks)
+    if (mark.showsPlace() && ! transparencies.contains(mark.transparency))
+      transparencies << mark.transparency;
+
+  if (transparencies.isEmpty())
+    return;
+
+  const QString original = QDir::currentPath() + "/" + Paths::tmpDir + "/part_original.png";
+  QFile::remove(original);
+  QFile::copy(pngName, original);
+
+  for (double transparency : transparencies) {
+    QStringList placeLines;
+    const QStringList parts = PartMarks::partsInPlace(csiParts, placeMarks, transparency, placeLines);
+    if (placeLines.isEmpty())
+      continue;
+
+    const QString tmpPath = QDir::currentPath() + "/" + Paths::tmpDir;
+    const QString image   = tmpPath + "/part_places.png";
+    QString file = tmpPath + "/csi.ldr";
+    QFile::remove(image);
+    FloatPairMeta cameraAngles;
+    const NativeOptions options = *viewerOptions;
+    Render::notCenteredParts = placeLines;    // the model has the same position in both images
+    int rc = renderer->rotateParts(addLine, rotStepMeta, parts, file, top.modelName, cameraAngles, DT_DEFAULT, Options::CSI);
+    Render::notCenteredParts.clear();
+    if (! rc)
+      rc = renderer->renderCsi(addLine, parts, QStringList(csiKey), image, meta, nType);
+    *viewerOptions = options;
+    if (rc || ! PartMarks::blend(pngName, original, image, transparency))
+      emit gui->messageSig(LOG_ERROR,QObject::tr("Cannot show the parts of step %1 in their place in %2.").arg(stepNumber.number).arg(top.modelName));
+  }
 }
 
 void Step::createPartMarks(
@@ -2284,8 +2345,12 @@ int Step::sizeit(
      int rp = subModelPlacement.placement;
      switch (subModelPlacement.relativeTo) {
        case CsiType:
-         _subModel->tbl[XX] = coPlace[rp][XX];
-         _subModel->tbl[YY] = coPlace[rp][YY];
+         if (subModelPlacement.preposition == Inside) {
+             _subModel->tbl[XX] = _subModel->tbl[YY] = TblCsi;   // no space next to the assembly
+         } else {
+             _subModel->tbl[XX] = coPlace[rp][XX];
+             _subModel->tbl[YY] = coPlace[rp][YY];
+         }
          break;
        case PartsListType:
          _subModel->tbl[XX] = pli.tbl[XX] + relativePlace[rp][XX];

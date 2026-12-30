@@ -19,6 +19,11 @@
 #include <algorithm>
 
 #include "imageoutline.h"
+#include "calloutbackgrounditem.h"
+#include "csiitem.h"
+#include "pli.h"
+#include "rotateiconitem.h"
+#include "submodelitem.h"
 #include "lpub.h"
 #include "metaitem.h"
 #include "pagecount.h"
@@ -142,7 +147,11 @@ QImage SubmodelRender::mask(Step *step, const QString &addLine, const QStringLis
     Preferences::enableHighlightStep = highlightStep;
 
     const QImage image(rc ? QString() : imageName);
-    return image.isNull() ? QImage() : ImageOutline::mask(image);
+    if (image.isNull())
+        return QImage();
+    QImage result = ImageOutline::mask(image);
+    result.setText(PartMarks::TextKey, image.text(PartMarks::TextKey));     // the area can be different from the assembly image
+    return result;
 }
 
 /****************************************************************************
@@ -215,6 +224,81 @@ void prepareCallout(const SubmodelUsage &usage)
     mi.nestCallouts(&meta, usage.submodel, usage.mirrored);
 }
 
+/*
+ * The image of the complete submodel at its first step has two switches: one for single steps and one for
+ * step groups. Here they are always set together.
+ */
+enum PreviewSwitch { PreviewOfStep, PreviewOfGroup };
+
+/* 1 or 0 for a command that switches the image on or off, otherwise -1 */
+int previewCommand(const QString &line, PreviewSwitch type, bool global)
+{
+    QStringList tokens = SubmodelPages::tokens(line);
+    if (tokens.size() < 5 || tokens[0] != "0" || (tokens[1] != "!LPUB" && tokens[1] != "LPUB") ||
+        (tokens[2] == "MULTI_STEP") != (type == PreviewOfGroup))
+        return -1;
+    if (type == PreviewOfGroup)
+        tokens.removeAt(2);
+    if (tokens[2] != "SUBMODEL_DISPLAY" || tokens.value(3) != "SHOW" || tokens.contains("GLOBAL") != global)
+        return -1;
+    return tokens.last() == "TRUE";
+}
+
+bool previewDefault(PreviewSwitch type)
+{
+    return type == PreviewOfGroup || Preferences::showSubmodels;
+}
+
+bool previewOfAll(PreviewSwitch type)
+{
+    bool show = previewDefault(type);
+    for (const QString &line : lpub->ldrawFile.contents(lpub->ldrawFile.topLevelFile())) {
+        const int value = previewCommand(line, type, true);
+        if (value >= 0)
+            show = value;
+    }
+    return show;
+}
+
+bool previewOf(const QString &modelName)
+{
+    // the lines of the first step
+    const QStringList lines = lpub->ldrawFile.contents(modelName);
+    int end = 0;
+    while (end < lines.size() && !SubmodelPages::isStep(lines[end]))
+        end++;
+    PreviewSwitch type = PreviewOfStep;
+    for (int i = 0; i < end; i++)
+        if (SubmodelPages::tokens(lines[i]).mid(2) == QStringList({ "MULTI_STEP", "BEGIN" }))
+            type = PreviewOfGroup;
+    bool show = previewOfAll(type);
+    for (int i = 0; i < end; i++) {
+        const int value = previewCommand(lines[i], type, false);
+        if (value >= 0)
+            show = value;
+    }
+    return show;
+}
+
+/* an empty name is for all submodels */
+void setPreview(const QString &submodel, bool show)
+{
+    const bool all = submodel.isEmpty();
+    const QString modelName = all ? lpub->ldrawFile.topLevelFile() : submodel;
+    gui->beginMacro("submodelPreview");
+    for (PreviewSwitch type : { PreviewOfStep, PreviewOfGroup }) {
+        const QStringList lines = lpub->ldrawFile.contents(modelName);
+        for (int i = int(lines.size()) - 1; i >= 0; i--)
+            if (previewCommand(lines[i], type, all) >= 0)
+                gui->deleteLine(Where(modelName, i));
+        if ((all ? previewDefault(type) : previewOfAll(type)) != show)
+            gui->insertLine(Where(modelName, SubmodelPages::firstContentLine(LDrawModelSource(&lpub->ldrawFile), modelName)),
+                            QString("0 !LPUB %1SUBMODEL_DISPLAY SHOW %2 %3").arg(type == PreviewOfGroup ? "MULTI_STEP " : "",
+                                                                                 all ? "GLOBAL" : "LOCAL", show ? "TRUE" : "FALSE"));
+    }
+    gui->endMacro();
+}
+
 const char UsagesProperty[] = "submodelUsages";
 
 /* Data of the actions */
@@ -222,7 +306,9 @@ struct UseAction
 {
     QList<SubmodelUsage> usages;
     SubmodelUse use = SubmodelUsePlain;
-    enum Type { SetUse, OutlineColour, OutlineThickness, GotoPages } type = SetUse;
+    enum Type { SetUse, OutlineColour, OutlineThickness, GotoPages, PreviewSubmodel, PreviewAll } type = SetUse;
+    QString model;          // for the preview
+    bool    show = false;
 };
 
 } // namespace
@@ -459,11 +545,102 @@ void SubmodelUsages::addToMenu(QMenu &menu, const QString &modelName, int top, i
     }
 }
 
+void SubmodelUsages::placePreviews(QGraphicsItem *page)
+{
+    QList<QGraphicsItem *> items = page->childItems();
+    for (int i = 0; i < items.size(); i++)          // the list gets longer
+        items << items[i]->childItems();
+    const auto area = [page](const QGraphicsItem *item) { return item->mapRectToItem(page, item->boundingRect()); };
+
+    for (QGraphicsItem *item : items) {
+        SubModelBackgroundItem *preview = dynamic_cast<SubModelBackgroundItem *>(item);
+        if (!preview || !preview->subModel || preview->parentRelativeType != StepGroupType ||
+            !preview->subModel->step || preview->subModel->hasPlacement())
+            continue;
+
+        QList<QRectF> used;
+        for (QGraphicsItem *other : items)
+            if (preview->isAncestorOf(other))
+                continue;
+            else if (dynamic_cast<CsiItem *>(other) || dynamic_cast<PliBackgroundItem *>(other) || dynamic_cast<QGraphicsTextItem *>(other) ||
+                dynamic_cast<CalloutBackgroundItem *>(other) || dynamic_cast<RotateIconItem *>(other))
+                used << area(other);
+
+        const qreal gap = 10.0, step = 10.0;
+        const QRectF pageArea = page->boundingRect().adjusted(gap, gap, -gap, -gap);
+        const QRectF now = area(preview);
+        QPointF best = now.topLeft();
+        qreal bestCovered = -1.0, bestDistance = 0.0;
+        for (qreal y = pageArea.top(); y + now.height() <= pageArea.bottom(); y += step) {
+            for (qreal x = pageArea.left(); x + now.width() <= pageArea.right(); x += step) {
+                const QRectF here(QPointF(x, y), now.size());
+                const QRectF withGap = here.adjusted(-gap / 2, -gap / 2, gap / 2, gap / 2);
+                qreal covered = 0.0;
+                for (const QRectF &rect : used) {
+                    const QRectF common = rect & withGap;
+                    covered += common.width() * common.height();
+                }
+                const qreal distance = QLineF(here.topLeft(), now.topLeft()).length();
+                if (bestCovered < 0.0 || covered < bestCovered || (covered == bestCovered && distance < bestDistance)) {
+                    best         = here.topLeft();
+                    bestCovered  = covered;
+                    bestDistance = distance;
+                }
+            }
+        }
+
+        // the offset is saved when the image is dragged
+        const QPointF shift = best - now.topLeft();
+        const qreal *size = preview->subModel->relativeToSize;
+        if (size[0] <= 0 || size[1] <= 0)
+            continue;
+        PlacementData data = preview->placement.value();
+        data.offsets[0] += float(shift.x() / size[0]);
+        data.offsets[1] += float(shift.y() / size[1]);
+        preview->placement.setValue(data);
+        preview->QGraphicsItem::setPos(preview->pos() + shift);
+    }
+}
+
+void SubmodelUsages::hidePreview(const QString &modelName)
+{
+    setPreview(modelName, false);
+}
+
+void SubmodelUsages::addPreviewToMenu(QMenu &menu, const QString &modelName)
+{
+    const QStringList submodels = models();
+    const QString top = lpub->ldrawFile.topLevelFile();
+    if (std::none_of(submodels.begin(), submodels.end(), [&top](const QString &name) { return name.compare(top, Qt::CaseInsensitive) != 0; }))
+        return;
+    QMenu *sub = menu.addMenu(QIcon(":/resources/convertcallout.png"), QObject::tr("Show Complete Submodel at Its Start"));
+    const auto addAction = [sub](const QString &text, const QString &hint, UseAction::Type type, const QString &model, bool shown) {
+        QAction *action = sub->addAction(text);
+        action->setCheckable(true);
+        action->setChecked(shown);
+        action->setStatusTip(hint);
+        UseAction data;
+        data.type  = type;
+        data.model = model;
+        data.show  = !shown;
+        action->setProperty(UsagesProperty, QVariant::fromValue(data));
+    };
+    if (modelName.compare(top, Qt::CaseInsensitive) != 0)
+        addAction(QObject::tr("For %1").arg(title(modelName)), QObject::tr("Show an image of the complete submodel on the page with its first step"),
+                  UseAction::PreviewSubmodel, modelName, previewOf(modelName));
+    addAction(QObject::tr("For All Submodels"), QObject::tr("Show an image of the complete submodel on the page with the first step of every submodel"),
+              UseAction::PreviewAll, QString(), previewOfAll(PreviewOfStep) && previewOfAll(PreviewOfGroup));
+}
+
 bool SubmodelUsages::trigger(QAction *action)
 {
     if (!action || !action->property(UsagesProperty).isValid())
         return false;
     const UseAction data = action->property(UsagesProperty).value<UseAction>();
+    if (data.type == UseAction::PreviewSubmodel || data.type == UseAction::PreviewAll) {
+        setPreview(data.model, data.show);
+        return true;
+    }
     const SubmodelUsage usage = data.usages.first();
 
     if (data.type == UseAction::SetUse) {

@@ -31,7 +31,7 @@ namespace
 enum Target { PreviousStep, NextStep, NewStep, NumTargets };
 
 // frame, moved aside
-QAction *markActions[2] = {};
+QAction *markActions[3] = {};
 
 QAction *actions[NumTargets] = { nullptr, nullptr, nullptr };
 
@@ -376,10 +376,13 @@ void StepParts::createActions()
     markActions[0]->setObjectName("partFrameAct");
     markActions[1] = new QAction(QObject::tr("Move Aside with an Arrow"), gui);
     markActions[1]->setObjectName("partOffsetAct");
+    markActions[2] = new QAction(QObject::tr("Show Also at Its Place..."), gui);
+    markActions[2]->setObjectName("partPlaceAct");
     for (QAction *action : markActions)
         action->setCheckable(true);
     QObject::connect(markActions[0], &QAction::triggered, gui, [] () { PartMarks::toggleFrame(selectedPartsOfStep()); }, Qt::QueuedConnection);
     QObject::connect(markActions[1], &QAction::triggered, gui, [] () { PartMarks::toggleOffset(lpub->currentStep, selectedPartsOfStep()); }, Qt::QueuedConnection);
+    QObject::connect(markActions[2], &QAction::triggered, gui, [] () { PartMarks::editTransparency(selectedPartsOfStep()); }, Qt::QueuedConnection);
 }
 
 void StepParts::addToMenu(QMenu *menu)
@@ -398,14 +401,17 @@ void StepParts::addToMenu(QMenu *menu)
     }
 
     const QVector<Where> parts = selectedPartsOfStep();
-    bool frame = !parts.isEmpty(), offset = frame;
+    bool frame = !parts.isEmpty(), offset = frame, place = frame, anyOffset = false;
     for (const Where &part : parts) {
         const PartMark mark = PartMarks::read(part);
         frame  = frame && mark.frame;
         offset = offset && mark.hasOffset();
+        place  = place && mark.showsPlace();
+        anyOffset = anyOffset || mark.hasOffset();
     }
     markActions[0]->setChecked(frame);
     markActions[1]->setChecked(offset);
+    markActions[2]->setChecked(place);
     for (int i = 0; i < 2; i++) {
         markActions[i]->setEnabled(!parts.isEmpty());
         markActions[i]->setStatusTip(parts.isEmpty() ? QObject::tr("Select parts that are added in this step first")
@@ -414,6 +420,11 @@ void StepParts::addToMenu(QMenu *menu)
         markActions[i]->setToolTip(markActions[i]->statusTip());
         menu->addAction(markActions[i]);
     }
+    markActions[2]->setEnabled(anyOffset);
+    markActions[2]->setStatusTip(anyOffset ? QObject::tr("Show the selected parts transparently in their place too, and set the transparency")
+                                           : QObject::tr("Move the selected parts aside first"));
+    markActions[2]->setToolTip(markActions[2]->statusTip());
+    menu->addAction(markActions[2]);
     menu->setToolTipsVisible(true);
     menu->addSeparator();
 }

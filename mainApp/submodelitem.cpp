@@ -26,6 +26,7 @@
 #include <QTextStream>
 
 #include "submodelitem.h"
+#include "submodelusage.h"
 #include "step.h"
 #include "ranges.h"
 #include "callout.h"
@@ -580,7 +581,23 @@ int SubModel::generateSubModelItem()
             return -1;
         }
 
-        if (createSubModelImage(key,part->type,part->color,pixmap)) {
+        int rc = createSubModelImage(key,part->type,part->color,pixmap);
+
+        // a large submodel is reduced to a small part of the page, unless the scale is defined in the model file
+        FloatMeta &pageScale = meta->LPub.subModel.modelScale;
+        if (!rc && !viewerSubmodel && !pixmap->isNull() && subModelMeta.modelScale.here().modelName == QLatin1String("undefined")) {
+            const float fit = qMin(0.20f * float(lpub->pageSize(meta->LPub.page, XX)) / float(pixmap->width()),
+                                   0.20f * float(lpub->pageSize(meta->LPub.page, YY)) / float(pixmap->height()));
+            if (fit < 1.0f) {
+                const float scale = pageScale.value();
+                subModelMeta.modelScale.setValue(subModelMeta.modelScale.value() * fit);
+                pageScale.setValue(subModelMeta.modelScale.value());
+                rc = createSubModelImage(key,part->type,part->color,pixmap);
+                pageScale.setValue(scale);
+            }
+        }
+
+        if (rc) {
             QString imageName = QDir::toNativeSeparators(QDir::currentPath() + QDir::separator() +
                                                          Paths::submodelDir + QDir::separator() + key.toLower() + ".png");
             emit gui->messageSig(LOG_ERROR, QObject::tr("Failed to create submodel image %1").arg(imageName));
@@ -731,6 +748,15 @@ int SubModel::resizeSubModel(
   switch (parentRelativeType) {
     case StepGroupType:
       placement = meta->LPub.multiStep.subModel.placement;
+      // does not need space next to the step, see SubmodelUsages::placePreviews
+      if (step && !hasPlacement()) {
+          PlacementData data = placement.value();
+          data.placement     = TopLeft;
+          data.justification = Center;
+          data.relativeTo    = CsiType;
+          data.preposition   = Inside;
+          placement.setValue(data);
+      }
     break;
     case CalloutType:
       placement = meta->LPub.callout.subModel.placement;
@@ -1596,7 +1622,7 @@ SubModelBackgroundItem::SubModelBackgroundItem(
                     .arg(height);
 
   if (parentRelativeType == StepGroupType /* && subModel->perStep == false */) {
-    placement = subModel->meta->LPub.multiStep.subModel.placement;
+    placement = subModel->perStep ? subModel->placement : subModel->meta->LPub.multiStep.subModel.placement;
   } else {
     placement = subModel->subModelMeta.placement;
   }
@@ -1615,7 +1641,10 @@ SubModelBackgroundItem::SubModelBackgroundItem(
   setZValue(SUBMODELBACKGROUND_ZVALUE_DEFAULT);
   setPixmap(*pixmap);
   setParentItem(parent);
-  if (parentRelativeType != SingleStepType && subModel->perStep) {
+  // in a step group only if it has no space of its own next to the assembly
+  const PlacementData place = subModel->placement.value();
+  const bool free = parentRelativeType == StepGroupType && place.relativeTo == CsiType && place.preposition == Inside;
+  if (parentRelativeType != SingleStepType && subModel->perStep && !free) {
     setFlag(QGraphicsItem::ItemIsMovable,false);
   }
   setFlag(QGraphicsItem::ItemIsFocusable, true);
@@ -1932,9 +1961,12 @@ void SubModelBackgroundItem::contextMenuEvent(
                         bottom,
                         &subModel->subModelMeta.cameraAngles);
     } else if (selectedAction == hideAction) {
-        hideSubmodel(top,
-                     bottom,
-                     &subModel->subModelMeta.show);
+        if (parentRelativeType == CalloutType)
+            hideSubmodel(top,
+                         bottom,
+                         &subModel->subModelMeta.show);
+        else
+            SubmodelUsages::hidePreview(top.modelName);
     } else if (selectedAction == rendererArgumentsAction) {
         const QString rendererLabel = QObject::tr("Add %1 Arguments")
                                                   .arg(usingPovray ? "POV Generation":

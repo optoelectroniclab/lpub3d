@@ -776,7 +776,11 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
         SubmodelUsages::addToMenu(menu,callout->topOfCallout().modelName,
                                   callout->topOfCallout().lineNumber,callout->bottomOfCallout().lineNumber);
     else if (fullContextMenu)
+    {
         SubmodelUsages::addToMenu(menu,topOfStep.modelName,topOfStep.lineNumber,bottomOfStep.lineNumber);
+        if (step->stepNumber.number == 1)
+            SubmodelUsages::addPreviewToMenu(menu,topOfStep.modelName);
+    }
 
     QAction *removeAssembledAction     = nullptr;
     if (isAssembledImage()) {

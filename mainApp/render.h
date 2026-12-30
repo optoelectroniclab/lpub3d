@@ -119,6 +119,7 @@ public:
                                      FloatPairMeta &ca,
                                      int option,
                                      int imageType);
+  static QStringList     notCenteredParts;                       // lines that RotateParts #3 ignores for the center of the model
   static int             rotateParts(const QString &addLine,     // RotateParts #3 - 6 parms
                                      RotStepMeta &rotStep,
                                      QStringList &parts,

@@ -270,6 +270,8 @@ int Render::rotateParts(
   return 0;
 }
 
+QStringList Render::notCenteredParts;
+
 // RotateParts #3 - 6 parms - updates the parts list
 int Render::rotateParts(
         const QString &addLine,
@@ -350,6 +352,8 @@ int Render::rotateParts(
 
   // rotate all the parts
 
+  QStringList notCentered = notCenteredParts;
+
   for (int i = 0; i < parts.size(); i++) {
 
     QString line = parts[i];
@@ -377,7 +381,8 @@ int Render::rotateParts(
       rotatePoint(v[0],rm);
 
       // set minimum and maximum points from rm
-      for (int d = 0; d < 3; d++) {
+      const bool centered = notCentered.isEmpty() || ! notCentered.removeOne(line);
+      for (int d = 0; centered && d < 3; d++) {
         if (v[0][d] < min[d]) {
           min[d] = v[0][d];
         }

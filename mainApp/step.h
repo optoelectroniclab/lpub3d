@@ -110,6 +110,9 @@ class Step : public AbstractRangeElement
 
     MultiStepStepBackgroundItem *stepBackground;
 
+    // at the end, then the other members have the same place in the library
+    QVector<PartMark>     placeMarks;       // parts that are moved aside, to show them also in their place
+
     Step(
       Where                 &topOfStep,
       AbstractStepsElement *_parent,
@@ -173,6 +176,13 @@ class Step : public AbstractRangeElement
            QStringList  const &outlineParts,
            Meta               &meta);
     void addOutline(Meta *meta);
+
+    /* render the parts that were moved aside also in their place, and add them transparently to the assembly image */
+    void addPartsInPlace(
+           QString      const &addLine,
+           QStringList  const &csiParts,
+           Meta               &meta,
+           int                 nType);
 
     // Render the areas of parts that are highlighted or moved aside, csiParts has their new positions
     /* directions of the axes of the model in the assembly image, LDraw axes */

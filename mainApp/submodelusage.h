@@ -30,6 +30,7 @@
 class FloatPairMeta;
 class Meta;
 class QAction;
+class QGraphicsItem;
 class QMenu;
 class Step;
 
@@ -74,6 +75,18 @@ namespace SubmodelUsages
 
     /* adds a submenu for every submodel used in the lines top..bottom (bottom included) of a model */
     void addToMenu(QMenu &menu, const QString &modelName, int top, int bottom);
+
+    /*
+     * Images of complete submodels in step groups are moved to the free place on the page that is nearest to
+     * their step, unless their position is defined in the model file.
+     */
+    void placePreviews(QGraphicsItem *page);
+
+    /* hide the image of the complete submodel at its first step */
+    void hidePreview(const QString &modelName);
+
+    /* adds a submenu to show an image of the complete submodel where its building steps start */
+    void addPreviewToMenu(QMenu &menu, const QString &modelName);
 
     /* adds the selection of the display for the given uses of one submodel */
     void addActions(QMenu &menu, const QList<SubmodelUsage> &usages);

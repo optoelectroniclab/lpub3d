@@ -18,6 +18,9 @@
  *
  *   0 !LPUB PART_FRAME TRUE
  *   0 !LPUB PART_OFFSET <x> <y> <z>     LDraw units, axes of the model
+ *   0 !LPUB PART_OFFSET <x> <y> <z> TRANSPARENCY <0..100>
+ *
+ * With a transparency the part is also shown in its place, 0 is opaque.
  *
  * Only the image of this step changes. The line of the part is not changed,
  * so the part is in its place in all later steps.
@@ -54,6 +57,7 @@ struct PartMark
     QString shiftedLine;                    // the same with the offset
     bool    frame = false;
     double  offset[3] = { 0.0, 0.0, 0.0 };
+    double  transparency = 100.0;           // percent, of the part in its place if there is an offset
     QImage  mask;                           // visible area in the assembly image
 
     // rotated like the model in the assembly image, LDraw axes
@@ -61,6 +65,7 @@ struct PartMark
     double  axes[3][3] = {};                // directions of the axes of the model
 
     bool hasOffset() const { return offset[0] != 0.0 || offset[1] != 0.0 || offset[2] != 0.0; }
+    bool showsPlace() const { return hasOffset() && transparency < 100.0; }
     bool isSet() const { return frame || hasOffset(); }
 };
 
@@ -73,6 +78,7 @@ namespace PartMarks
         Projection() = default;
         static QString text(const lcMatrix44 &worldViewProjection, int width, int height, const QPoint &topLeft);
         static Projection read(const QString &imageFile);
+        static Projection fromText(const QString &text);
 
         bool isValid() const { return mValid; }
         /* pixel of the image for a point with LDraw axes */
@@ -81,6 +87,10 @@ namespace PartMarks
         void ray(const QPointF &pixel, lcVector3 &start, lcVector3 &end) const;
         /* how much of the length of a direction (LDraw axes) is visible: 0 if it points to the viewer, 1 if across */
         double visibility(const double direction[3]) const;
+        /* pixel of this image for the first pixel of another image with the same camera */
+        QPoint origin(const Projection &other) const;
+        /* the text for an image that starts at this pixel */
+        QString shifted(const QPoint &origin) const;
 
     private:
         bool    mValid = false;
@@ -104,6 +114,18 @@ namespace PartMarks
     /* returns the lines with the moved parts and sets shiftedLine */
     QStringList shiftedParts(const QStringList &parts, QVector<PartMark> &marks);
 
+    /*
+     * Adds the parts in their place to the lines, for a second image of the assembly. Only the parts
+     * with this transparency. The added lines are returned in placeLines.
+     */
+    QStringList partsInPlace(const QStringList &parts, const QVector<PartMark> &marks, double transparency, QStringList &placeLines);
+
+    /*
+     * Shows the differences between the last two images transparently in the first image. All are files with
+     * a projection. The first file is written again, it is larger if the parts are outside of the image.
+     */
+    bool blend(const QString &imageFile, const QString &originalFile, const QString &placeFile, double transparency);
+
     /* add the frames and arrows to the assembly image */
     void addToAssembly(CsiItem *csiItem, const QVector<PartMark> &marks, const QColor &color, qreal thickness);
 
@@ -116,6 +138,9 @@ namespace PartMarks
     /* switch the frame or offset of the parts in these lines on, or off if all have it */
     void toggleFrame(const QVector<Where> &partLines);
     void toggleOffset(Step *step, const QVector<Where> &partLines);
+
+    /* ask for the transparency of the parts in their place, for the parts with an offset */
+    void editTransparency(const QVector<Where> &partLines);
 }
 
 #endif // PARTMARKS_H

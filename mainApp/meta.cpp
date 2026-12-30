@@ -5589,7 +5589,7 @@ SubModelMeta::SubModelMeta() : PliMeta()
   borderData.margin[0] = DEFAULT_MARGIN;
   borderData.margin[1] = DEFAULT_MARGIN;
   border.setValueInches(borderData);
-  background.setValue(BackgroundData::BgColor,"#ffffff");
+  background.setValue(BackgroundData::BgColor,"#80ffffcc");  // light yellow, 50 % transparent
   margin.setValuesInches(0.0f,0.0f);
   // instance - default
   // annotate - default

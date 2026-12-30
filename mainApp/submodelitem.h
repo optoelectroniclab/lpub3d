@@ -122,6 +122,8 @@ class SubModel : public Placement {
   public:
     PlacementType          parentRelativeType;
     bool                   perStep;
+    /* false if the placement is not defined in the model file */
+    bool hasPlacement() { return placement.here().modelName != QLatin1String("undefined"); }
     SubModelBackgroundItem *background;
     SubModelMeta            subModelMeta;
     QString                 imageName;

@@ -3813,10 +3813,10 @@ void BackgroundGui::browseColor(bool)
   BackgroundData background = meta->value();
 
   QColor qcolor = LDrawColor::color(color);
-  QColor newColor = QColorDialog::getColor(qcolor,this);
+  QColor newColor = QColorDialog::getColor(qcolor,this,QString(),QColorDialog::ShowAlphaChannel);
   if (newColor.isValid() && qcolor != newColor) {
-    color = newColor.name();
-    background.string = newColor.name();
+    color = newColor.name(newColor.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb);
+    background.string = color;
     QString styleSheet =
         QString("QLabel { background-color: rgb(%1, %2, %3); }").
         arg(newColor.red()).arg(newColor.green()).arg(newColor.blue());

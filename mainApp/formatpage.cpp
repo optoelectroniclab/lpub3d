@@ -48,6 +48,7 @@
 #include "textitem.h"
 #include "rotateiconitem.h"
 #include "positionlock.h"
+#include "submodelusage.h"
 #include "paths.h"
 #include "pagepointer.h"
 #include "lgraphicsscene.h"
@@ -1132,6 +1133,8 @@ int Gui::addGraphicsPageItems(
     scene->addItem(pageBkGrndItem);
 
     Gui::addPliPartGroupsToScene(page, scene);
+
+    SubmodelUsages::placePreviews(pageBkGrndItem);
 
     PositionLock::updateItems(scene);
 

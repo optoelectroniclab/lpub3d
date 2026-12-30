@@ -12,9 +12,13 @@
 
 #include <QAction>
 #include <QCursor>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QGraphicsItem>
 #include <QGraphicsSceneContextMenuEvent>
 #include <QGraphicsSceneMouseEvent>
+#include <QHBoxLayout>
 #include <QImageReader>
 #include <QKeyEvent>
 #include <QMenu>
@@ -22,6 +26,8 @@
 #include <QPainterPath>
 #include <QBitmap>
 #include <QRegularExpression>
+#include <QSlider>
+#include <QSpinBox>
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -47,6 +53,10 @@ namespace
 
 const char FrameMeta[]  = "PART_FRAME";
 const char OffsetMeta[] = "PART_OFFSET";
+const char TransparencyWord[] = "TRANSPARENCY";
+
+/* proposed in the dialog, then the last value */
+int proposedTransparency = 60;
 
 /* two bricks up, the y axis points down */
 const double DefaultOffset[3] = { 0.0, -48.0, 0.0 };
@@ -322,6 +332,7 @@ public:
 
 QAction *frameAction  = nullptr;
 QAction *offsetAction = nullptr;
+QAction *placeAction  = nullptr;
 Where    menuPart;
 Step    *menuStep     = nullptr;
 
@@ -448,8 +459,13 @@ QString PartMarks::Projection::text(const lcMatrix44 &worldViewProjection, int w
 
 PartMarks::Projection PartMarks::Projection::read(const QString &imageFile)
 {
+    return fromText(QImageReader(imageFile).text(TextKey));
+}
+
+PartMarks::Projection PartMarks::Projection::fromText(const QString &text)
+{
     Projection result;
-    const QStringList values = QImageReader(imageFile).text(TextKey).split(' ', Qt::SkipEmptyParts);
+    const QStringList values = text.split(' ', Qt::SkipEmptyParts);
     if (values.size() != 20)
         return result;
     for (int i = 0; i < 16; i++)
@@ -499,6 +515,22 @@ double PartMarks::Projection::visibility(const double direction[3]) const
     return std::sqrt(1.0 - along * along);
 }
 
+QString PartMarks::Projection::shifted(const QPoint &origin) const
+{
+    lcMatrix44 matrix;
+    for (int i = 0; i < 16; i++)
+        matrix.r[i / 4][i % 4] = mMatrix[i];
+    return text(matrix, int(mSize.width()), int(mSize.height()), mTopLeft.toPoint() + origin);
+}
+
+QPoint PartMarks::Projection::origin(const Projection &other) const
+{
+    // a larger image has the same center and scale
+    const QPointF distance = (other.mTopLeft - QPointF(other.mSize.width(), other.mSize.height()) / 2.0)
+                           - (mTopLeft - QPointF(mSize.width(), mSize.height()) / 2.0);
+    return distance.toPoint();
+}
+
 /****************************************************************************
  * Settings in the model file
  ***************************************************************************/
@@ -529,6 +561,11 @@ PartMark PartMarks::read(const Where &partLine)
                 const double value = words.value(3 + axis).toDouble();
                 mark.offset[axis] = std::isfinite(value) ? value : 0.0;
             }
+        if (words[2] == QLatin1String(OffsetMeta)) {
+            bool ok = words.value(6) == QLatin1String(TransparencyWord);
+            const double value = ok ? words.value(7).toDouble(&ok) : 100.0;
+            mark.transparency = ok && std::isfinite(value) ? std::clamp(value, 0.0, 100.0) : 100.0;
+        }
     }
     return mark;
 }
@@ -543,9 +580,13 @@ void PartMarks::write(QVector<PartMark> marks, const QString &undoName)
         while (line > 0 && isMarkLine(lpub->ldrawFile.readLine(mark.where.modelName, line - 1)))
             gui->deleteLine(Where(mark.where.modelName, --line));
         const Where here(mark.where.modelName, line);
-        if (mark.hasOffset())
-            gui->insertLine(here, QString("0 !LPUB %1 %2 %3 %4").arg(QLatin1String(OffsetMeta), number(mark.offset[0]),
-                                                                     number(mark.offset[1]), number(mark.offset[2])));
+        if (mark.hasOffset()) {
+            QString line = QString("0 !LPUB %1 %2 %3 %4").arg(QLatin1String(OffsetMeta), number(mark.offset[0]),
+                                                              number(mark.offset[1]), number(mark.offset[2]));
+            if (mark.showsPlace())
+                line += QString(" %1 %2").arg(QLatin1String(TransparencyWord), number(mark.transparency));
+            gui->insertLine(here, line);
+        }
         if (mark.frame)
             gui->insertLine(here, QString("0 !LPUB %1 TRUE").arg(QLatin1String(FrameMeta)));
     }
@@ -569,6 +610,76 @@ QStringList PartMarks::shiftedParts(const QStringList &parts, QVector<PartMark> 
         result[index] = mark.shiftedLine;
     }
     return result;
+}
+
+QStringList PartMarks::partsInPlace(const QStringList &parts, const QVector<PartMark> &marks, double transparency, QStringList &placeLines)
+{
+    QStringList result = parts;
+    placeLines.clear();
+    for (const PartMark &mark : marks) {
+        if (!mark.showsPlace() || mark.transparency != transparency)
+            continue;
+        const QStringList shifted = SubmodelPages::tokens(mark.shiftedLine), nominal = SubmodelPages::tokens(mark.line);
+        if (shifted.size() < 15 || nominal.size() < 15)
+            continue;
+        // the colour and the name can be different in the image, if parts are faded or highlighted
+        for (int i = int(result.size()) - 1; i >= 0; i--) {
+            QStringList tokens = SubmodelPages::tokens(result[i]);
+            if (tokens.size() < 15 || tokens[0] != QLatin1String("1") || tokens.mid(2, 12) != shifted.mid(2, 12))
+                continue;
+            for (int axis = 2; axis < 5; axis++)
+                tokens[axis] = nominal[axis];
+            const QString line = tokens.join(' ');
+            result.insert(i + 1, line);
+            placeLines << line;
+            break;
+        }
+    }
+    return result;
+}
+
+bool PartMarks::blend(const QString &imageFile, const QString &originalFile, const QString &placeFile, double transparency)
+{
+    const Projection projection = Projection::read(imageFile), placeProjection = Projection::read(placeFile),
+                     originalProjection = Projection::read(originalFile);
+    const QImage image(imageFile), place(placeFile), original(originalFile);
+    if (image.isNull() || place.isNull() || original.isNull() ||
+        !projection.isValid() || !placeProjection.isValid() || !originalProjection.isValid())
+        return false;
+
+    const QRect placeArea(projection.origin(placeProjection), place.size());
+    const QRect area = image.rect().united(placeArea);
+    const auto enlarged = [&area] (const QImage &source, const QPoint &position) {
+        QImage result(area.size(), QImage::Format_ARGB32_Premultiplied);
+        result.fill(Qt::transparent);
+        QPainter painter(&result);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.drawImage(position - area.topLeft(), source.convertToFormat(QImage::Format_ARGB32_Premultiplied));
+        return result;
+    };
+    QImage result = enlarged(image, QPoint(0, 0));
+    const QImage first  = enlarged(original, projection.origin(originalProjection));
+    const QImage second = enlarged(place, placeArea.topLeft());
+
+    // the images are the same except for the visible areas of the parts in their place
+    const int opacity = qRound(255.0 * (1.0 - transparency / 100.0));
+    for (int y = 0; y < result.height(); y++) {
+        QRgb *to = reinterpret_cast<QRgb *>(result.scanLine(y));
+        const QRgb *from = reinterpret_cast<const QRgb *>(second.constScanLine(y));
+        const QRgb *before = reinterpret_cast<const QRgb *>(first.constScanLine(y));
+        for (int x = 0; x < result.width(); x++) {
+            if (before[x] == from[x])
+                continue;
+            const auto mix = [&] (int a, int b) { return (a * (255 - opacity) + b * opacity + 127) / 255; };
+            to[x] = qRgba(mix(qRed(to[x]), qRed(from[x])), mix(qGreen(to[x]), qGreen(from[x])),
+                          mix(qBlue(to[x]), qBlue(from[x])), mix(qAlpha(to[x]), qAlpha(from[x])));
+        }
+    }
+    result = result.convertToFormat(QImage::Format_ARGB32);
+    result.setDotsPerMeterX(image.dotsPerMeterX());
+    result.setDotsPerMeterY(image.dotsPerMeterY());
+    result.setText(TextKey, projection.shifted(area.topLeft()));
+    return result.save(imageFile, "PNG");
 }
 
 void PartMarks::toggleFrame(const QVector<Where> &partLines)
@@ -603,6 +714,59 @@ void PartMarks::toggleOffset(Step *step, const QVector<Where> &partLines)
         write(marks, all ? "MovePartBack" : "MovePartAside");
 }
 
+void PartMarks::editTransparency(const QVector<Where> &partLines)
+{
+    QVector<PartMark> marks;
+    for (const Where &where : partLines) {
+        const PartMark mark = read(where);
+        if (mark.hasOffset())
+            marks << mark;
+    }
+    if (marks.isEmpty())
+        return;
+
+    QDialog dialog(gui);
+    dialog.setObjectName("partTransparencyDialog");
+    dialog.setWindowTitle(QObject::tr("Show Part Also at Its Place"));
+    QSlider *slider = new QSlider(Qt::Horizontal, &dialog);
+    slider->setObjectName("partTransparencySlider");
+    slider->setRange(0, 100);
+    slider->setPageStep(10);
+    slider->setTickInterval(10);
+    slider->setTickPosition(QSlider::TicksBelow);
+    slider->setMinimumWidth(260);
+    QSpinBox *box = new QSpinBox(&dialog);
+    box->setObjectName("partTransparencyBox");
+    box->setRange(0, 100);
+    box->setSuffix(QObject::tr(" %"));
+    QObject::connect(slider, &QSlider::valueChanged, box, &QSpinBox::setValue);
+    QObject::connect(box, QOverload<int>::of(&QSpinBox::valueChanged), slider, &QSlider::setValue);
+    slider->setValue(marks.first().showsPlace() ? qRound(marks.first().transparency) : proposedTransparency);
+    box->setToolTip(QObject::tr("0 % is opaque, with 100 % the part is only shown aside"));
+    slider->setToolTip(box->toolTip());
+
+    QHBoxLayout *row = new QHBoxLayout;
+    row->addWidget(slider);
+    row->addWidget(box);
+    QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QFormLayout *layout = new QFormLayout(&dialog);
+    layout->addRow(QObject::tr("Transparency:"), row);
+    layout->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+
+    const int value = box->value();
+    if (value < 100)
+        proposedTransparency = value;
+    if (std::all_of(marks.begin(), marks.end(), [value] (const PartMark &mark) { return mark.transparency == value; }))
+        return;
+    for (PartMark &mark : marks)
+        mark.transparency = value;
+    write(marks, "PartTransparency");
+}
+
 /****************************************************************************
  * Assembly image
  ***************************************************************************/
@@ -633,7 +797,8 @@ void PartMarks::addToMenu(QMenu &menu, CsiItem *csiItem, const QPointF &position
     // actions of the menu that was shown before
     delete frameAction;
     delete offsetAction;
-    frameAction = offsetAction = nullptr;
+    delete placeAction;
+    frameAction = offsetAction = placeAction = nullptr;
 
     Step *step = csiItem->step;
     if (!step || step->displayStep != DT_DEFAULT)
@@ -676,16 +841,26 @@ void PartMarks::addToMenu(QMenu &menu, CsiItem *csiItem, const QPointF &position
         action->setToolTip(action->statusTip());
         menu.addAction(action);
     }
+    placeAction = new QAction(QObject::tr("Show %1 Also at Its Place...").arg(name), gui);
+    placeAction->setCheckable(true);
+    placeAction->setChecked(mark.showsPlace());
+    placeAction->setEnabled(mark.hasOffset());
+    placeAction->setStatusTip(mark.hasOffset() ? QObject::tr("Show this part transparently in its place too, and set the transparency")
+                                               : QObject::tr("Move the part aside first"));
+    placeAction->setToolTip(placeAction->statusTip());
+    menu.addAction(placeAction);
     menu.setToolTipsVisible(true);
     menu.addSeparator();
 }
 
 bool PartMarks::trigger(QAction *action)
 {
-    if (!action || (action != frameAction && action != offsetAction))
+    if (!action || (action != frameAction && action != offsetAction && action != placeAction))
         return false;
     if (action == frameAction)
         toggleFrame({ menuPart });
+    else if (action == placeAction)
+        editTransparency({ menuPart });
     else
         toggleOffset(menuStep, { menuPart });
     return true;

@@ -152,10 +152,13 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
       }
 
       // how the submodels on this page are shown
-      for (const PageStructure::Page &record : lpub->ldrawFile.pageStructure.pages())
-          if (record.number == Gui::displayPageNum)
-              SubmodelUsages::addToMenu(menu,lpub->ldrawFile.pageStructure.models()[record.model].modelName,
-                                        record.top,record.bottom);
+      for (const PageStructure::Page &record : lpub->ldrawFile.pageStructure.pages()) {
+          if (record.number == Gui::displayPageNum) {
+              const QString modelName = lpub->ldrawFile.pageStructure.models()[record.model].modelName;
+              SubmodelUsages::addToMenu(menu,modelName,record.top,record.bottom);
+              SubmodelUsages::addPreviewToMenu(menu,modelName);
+          }
+      }
   }
 
   QAction *perStepAction             = nullptr;

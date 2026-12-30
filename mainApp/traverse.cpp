@@ -2681,6 +2681,8 @@ int Gui::drawPage(
                             for (const PartMark &partMark : partMarks)
                                 outlineParts.replaceInStrings(partMark.line, partMark.shiftedLine);
 
+                            step->placeMarks = partMarks;
+
                             configuredCsiParts = step->configureModelStep(assemblyParts, topOfStep);
 
                             returnValue = static_cast<TraverseRc>(step->createCsi(opts.isMirrored ? addLine : QLatin1String("1 color 0 0 0 1 0 0 0 1 0 0 0 1 foo.ldr"),

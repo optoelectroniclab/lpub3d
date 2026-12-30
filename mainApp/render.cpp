@@ -4207,14 +4207,17 @@ bool Render::isSingleSubfile(const QStringList &partLines)
     else if (partLines.count() == 1) {
         singleSubfile = lpub->ldrawFile.isSingleSubfileLine(partLines.first());
     } else {
-        int partCount = 0;
+        int partCount = 0, partLineCount = 0;
         static QRegularExpression rx;
         rx.setPattern("^[1-5]\\s+");
         for (int i = 0; i < partLines.count(); i++) {
             const QString &partLine = partLines[i];
             if (!partLine.contains(rx))
                 partCount++;
-            if (partCount > 1)
+            else
+                partLineCount++;
+            // the submodel must be the only part, a single other line does not count as one
+            if (partCount > 1 || partLineCount > 1)
                 return false;
             if (partCount == 1 && partLine.startsWith("1 ")) {
                 singleSubfile = lpub->ldrawFile.isSingleSubfileLine(partLine);

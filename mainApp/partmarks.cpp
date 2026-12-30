@@ -351,9 +351,19 @@ const lcPiece *pieceAt(const PartMarks::Projection &projection, const QPointF &p
     return static_cast<const lcPiece *>(test.ObjectSection.Object);
 }
 
-/* the line of the part in the model file, -1 if this is not certain */
-int partLine(Step *step, const lcPiece *piece)
+/* a submodel is the only part so far: the 3D viewer has its parts instead, all of them stand for the submodel */
+bool isOnlySubmodel(const Step *step)
 {
+    return Render::isSingleSubfile(lpub->ldrawFile.getViewerStepUnrotatedContents(step->viewerStepKey));
+}
+
+} // namespace
+
+int PartMarks::partLine(Step *step, const lcPiece *piece)
+{
+    if (isOnlySubmodel(step))
+        return step->getLineTypeRelativeIndex(0);
+
     const int index = piece->GetLineTypeIndex();
     const int line = index < 0 ? -1 : step->getLineTypeRelativeIndex(index);
     if (line < 0)
@@ -364,6 +374,10 @@ int partLine(Step *step, const lcPiece *piece)
     // a part with another colour can have a suffix
     return fileName.isEmpty() || !pieceName.startsWith(fileName.section('.', 0, -2), Qt::CaseInsensitive) ? -1 : line;
 }
+
+namespace
+{
+using PartMarks::partLine;
 
 /* the part that was moved aside, if it is also visible in its place at this position of the image */
 const lcPiece *pieceInPlaceAt(Step *step, const QSize &size, const QPointF &position)
@@ -841,8 +855,10 @@ void PartMarks::addToMenu(QMenu &menu, CsiItem *csiItem, const QPointF &position
     if (!piece)
         return;
 
-    const QString name = QString::fromLatin1(piece->mPieceInfo->m_strDescription).simplified();
     const int line = partLine(step, piece);
+    QString name = QString::fromLatin1(piece->mPieceInfo->m_strDescription).simplified();
+    if (isOnlySubmodel(step)) // the name of the submodel, not of the part in it
+        name = QFileInfo(SubmodelPages::tokens(gui->readLine(Where(step->topOfStep().modelName, line))).value(14)).completeBaseName();
     const Where top = step->topOfStep(), bottom = step->bottomOfStep();
     const bool possible = line >= top.lineNumber && line <= bottom.lineNumber;
     menuPart = Where(top.modelName, line);

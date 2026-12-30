@@ -48,6 +48,7 @@ class QColor;
 class QMenu;
 class Step;
 class lcMatrix44;
+class lcPiece;
 class lcVector3;
 
 /* A part of the step with a frame or an offset */
@@ -108,6 +109,9 @@ namespace PartMarks
 
     /* the settings of the part in this line, line and shiftedLine are empty */
     PartMark read(const Where &partLine);
+
+    /* the line of a part of the 3D viewer in the model file of the step, -1 if this is not certain */
+    int partLine(Step *step, const lcPiece *piece);
 
     /* true for the lines with the settings */
     bool isMarkLine(const QString &line);

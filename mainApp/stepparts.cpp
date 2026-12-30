@@ -42,6 +42,7 @@ struct Item
     int  last;
     int  parts    = 0;
     int  selected = 0;
+    bool callout  = false;      // is moved as a whole, also if only one of its submodels is selected
 };
 
 /* the lines up to a STEP or ROTSTEP line */
@@ -128,6 +129,7 @@ QVector<Segment> findSegments(const QStringList &lines, const QSet<int> &selecte
             if (depth++ == 0) {
                 block = Item();
                 block.first = prefix < 0 ? i : prefix;
+                block.callout = words.value(2) == "CALLOUT";
                 prefix = -1;
             }
         } else if (depth) {
@@ -178,6 +180,9 @@ QSet<int> selectedPartLines(QString &modelName)
     lcModel *model = gMainWindow ? gMainWindow->GetActiveModel() : nullptr;
     if (!step || !project || !model || static_cast<Options::Mt>(project->GetImageType()) != Options::CSI)
         return result;
+    // a submodel that is edited in the viewer is not the model of the step
+    if (model != project->GetMainModel())
+        return result;
 
     modelName = step->topOfStep().modelName;
     const int modelIndex = gui->getSubmodelIndex(modelName);
@@ -188,17 +193,9 @@ QSet<int> selectedPartLines(QString &modelName)
     for (const std::unique_ptr<lcPiece> &piece : model->GetPieces()) {
         if (!piece->IsSelected())
             continue;
-        const int index = piece->GetLineTypeIndex();
-        const int line = index < 0 ? -1 : step->getLineTypeRelativeIndex(index);
-        // a part that was added in the viewer has no line yet
+        // a part that was added in the viewer has no line yet, and never move another part
+        const int line = PartMarks::partLine(step, piece.get());
         if (line < 0)
-            return QSet<int>();
-        // never move another part: the name has to be the same, a faded part has a suffix
-        const QString fileName = gui->readLine(Where(modelName, line)).trimmed()
-                .section(QRegularExpression("\\s+"), 14).section(QRegularExpression("[\\\\/]"), -1);
-        const QString pieceName = QString::fromLatin1(piece->mPieceInfo->mFileName)
-                .section(QRegularExpression("[\\\\/]"), -1);
-        if (fileName.isEmpty() || !pieceName.startsWith(fileName.section('.', 0, -2), Qt::CaseInsensitive))
             return QSet<int>();
         result << line;
     }
@@ -240,8 +237,8 @@ Change findChange(Target target)
         for (const Item &item : segment.items) {
             if (!item.selected)
                 continue;
-            if (item.selected != item.parts) {
-                change.problem = QObject::tr("Some of the parts belong to a callout or group of parts that can only be moved as a whole");
+            if (item.selected != item.parts && !item.callout) {
+                change.problem = QObject::tr("Some of the parts belong to a group of parts that can only be moved as a whole");
                 return change;
             }
             found += item.selected;

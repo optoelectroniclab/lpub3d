@@ -853,7 +853,7 @@ void DividerItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
       }
     }
     // delete divider
-    deleteDivider(parentRelativeType,topOfStep);
+    deleteDivider(parentRelativeType,parentStep->topOfStep());
     endMacro();
   }
 }

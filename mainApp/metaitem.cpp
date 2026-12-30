@@ -2650,46 +2650,62 @@ void MetaItem::addDivider(
   }
 }
 
+/*
+ * Delete the divider after the step that starts at the given line. There can be more lines between the divider and
+ * the parts of the next step, also a step without parts.
+ */
 void MetaItem::deleteDivider(
   PlacementType parentRelativeType,
-  const Where &dividerIn)
+  const Where &topOfStep)
 {
-  Where divider = dividerIn;
+  if (topOfStep.modelName == "undefined")
+    return;
 
-  if (divider.modelName != "undefined") {
-    Rc rc;
-    int mask = parentRelativeType == StepGroupType ? StepMask|StepGroupMask : StepMask|CalloutMask;
-    Rc expRc = parentRelativeType == StepGroupType ? StepGroupDividerRc : CalloutDividerRc;
+  const Rc dividerRc = parentRelativeType == StepGroupType ? StepGroupDividerRc : CalloutDividerRc;
+  const Rc endRc     = parentRelativeType == StepGroupType ? StepGroupEndRc : CalloutEndRc;
+  static const QRegularExpression partRx("^\\s*[1-5]\\s");
+  const int numLines = lpub->ldrawFile.size(topOfStep.modelName);
 
-    ++divider;
-    Where sepMeta(divider);
-    rc = scanForward(divider,mask);
-
-    if (rc == expRc) {
-      Meta content;
-      bool haveSepMeta = false;
-      int numLines = lpub->ldrawFile.size(sepMeta.modelName);
-      scanPastGlobal(sepMeta);
-      for ( ; sepMeta < numLines; sepMeta++) {
-          QString line = lpub->ldrawFile.readLine(sepMeta.modelName,sepMeta.lineNumber);
-          rc = content.parse(line,sepMeta);
-          if ((haveSepMeta =
-               rc == SepRc)       ||
-               rc == StepRc       ||
-               rc == RotStepRc    ||
-               rc == CalloutEndRc ||
-               rc == StepGroupEndRc ) {
-              break;
-          }
-      }
-
-      beginMacro("deleteDivider");
-      deleteMeta(divider);
-      if (haveSepMeta)
-          deleteMeta(sepMeta);
-      endMacro();
+  // the divider is after the parts of the step, and can have a line with its settings
+  Meta content;
+  QList<int> dividerLines;
+  int  sepLine   = -1;
+  bool haveParts = false;
+  bool inCallout = false;       // in the step of a step group
+  Where walk = topOfStep + 1;
+  for ( ; walk < numLines; walk++) {
+    QString line = lpub->ldrawFile.readLine(walk.modelName,walk.lineNumber);
+    if (line.contains(partRx)) {
+      if (! dividerLines.isEmpty())
+        break;
+      haveParts = true;
+      sepLine   = -1;
+      continue;
     }
+    if (! haveParts)
+      continue;
+    const Rc rc = content.parse(line,walk);
+    if (parentRelativeType == StepGroupType && (rc == CalloutBeginRc || rc == CalloutEndRc))
+      inCallout = rc == CalloutBeginRc;
+    else if (rc == endRc)
+      break;
+    else if (rc == dividerRc)
+      dividerLines << walk.lineNumber;
+    else if (rc == SepRc && ! inCallout)
+      sepLine = walk.lineNumber;
   }
+
+  if (dividerLines.isEmpty())
+    return;
+
+  if (sepLine >= 0)
+    dividerLines << sepLine;
+  std::sort(dividerLines.begin(),dividerLines.end());
+
+  beginMacro("deleteDivider");
+  for (int i = int(dividerLines.size()) - 1; i >= 0; i--)       // the lines above keep their numbers
+    deleteMeta(Where(topOfStep.modelName,dividerLines[i]));
+  endMacro();
 }
 
 void MetaItem::changeAlloc(
@@ -5409,7 +5425,7 @@ void MetaItem::removeLPubFormatting(int option, const Where &_top, const Where &
       QRegularExpressionMatch match;
 
       for (Where walk = bottom; walk >= top.lineNumber; walk--) {
-          const QString line = lpub->ldrawFile.readLine(walk.modelName,walk.lineNumber);
+          QString line = lpub->ldrawFile.readLine(walk.modelName,walk.lineNumber);
           if (!line.size())
               continue;
           switch (line.toLatin1()[0])

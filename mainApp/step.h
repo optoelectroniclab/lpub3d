@@ -198,7 +198,8 @@ class Step : public AbstractRangeElement
            QStringList  const &csiParts,
            QStringList  const &outlineParts,
            QString      const &suffix,
-           Meta               &meta);
+           Meta               &meta,
+           bool                inPlace = false);   // the outlined parts are not in the assembly image
 
     QStringList configureModelStep(
         const QStringList &csiParts,

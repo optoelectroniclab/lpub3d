@@ -24,6 +24,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
 #include <QBitmap>
 #include <QRegularExpression>
 #include <QSlider>
@@ -332,7 +333,6 @@ public:
 
 QAction *frameAction  = nullptr;
 QAction *offsetAction = nullptr;
-QAction *placeAction  = nullptr;
 Where    menuPart;
 Step    *menuStep     = nullptr;
 
@@ -363,6 +363,23 @@ int partLine(Step *step, const lcPiece *piece)
     const QString pieceName = QString::fromLatin1(piece->mPieceInfo->mFileName).section(folder, -1);
     // a part with another colour can have a suffix
     return fileName.isEmpty() || !pieceName.startsWith(fileName.section('.', 0, -2), Qt::CaseInsensitive) ? -1 : line;
+}
+
+/* the part that was moved aside, if it is also visible in its place at this position of the image */
+const lcPiece *pieceInPlaceAt(Step *step, const QSize &size, const QPointF &position)
+{
+    const lcModel *model = gMainWindow ? gMainWindow->GetActiveModel() : nullptr;
+    if (!model)
+        return nullptr;
+    for (const PartMark &mark : step->partMarks) {
+        const QPoint pixel = position.toPoint();
+        if (!mark.showsPlace() || mark.placeMask.size() != size || !mark.placeMask.valid(pixel) || qGray(mark.placeMask.pixel(pixel)) < 128)
+            continue;
+        for (const auto &piece : model->GetPieces())
+            if (partLine(step, piece.get()) == mark.where.lineNumber)
+                return piece.get();
+    }
+    return nullptr;
 }
 
 /*
@@ -583,8 +600,7 @@ void PartMarks::write(QVector<PartMark> marks, const QString &undoName)
         if (mark.hasOffset()) {
             QString line = QString("0 !LPUB %1 %2 %3 %4").arg(QLatin1String(OffsetMeta), number(mark.offset[0]),
                                                               number(mark.offset[1]), number(mark.offset[2]));
-            if (mark.showsPlace())
-                line += QString(" %1 %2").arg(QLatin1String(TransparencyWord), number(mark.transparency));
+            line += QString(" %1 %2").arg(QLatin1String(TransparencyWord), number(mark.transparency));
             gui->insertLine(here, line);
         }
         if (mark.frame)
@@ -617,7 +633,7 @@ QStringList PartMarks::partsInPlace(const QStringList &parts, const QVector<Part
     QStringList result = parts;
     placeLines.clear();
     for (const PartMark &mark : marks) {
-        if (!mark.showsPlace() || mark.transparency != transparency)
+        if (!mark.needsPlace() || mark.transparency != transparency)
             continue;
         const QStringList shifted = SubmodelPages::tokens(mark.shiftedLine), nominal = SubmodelPages::tokens(mark.line);
         if (shifted.size() < 15 || nominal.size() < 15)
@@ -696,38 +712,19 @@ void PartMarks::toggleFrame(const QVector<Where> &partLines)
         write(marks, "PartFrame");
 }
 
-void PartMarks::toggleOffset(Step *step, const QVector<Where> &partLines)
+void PartMarks::moveAside(Step *step, const QVector<Where> &partLines)
 {
     QVector<PartMark> marks;
-    bool all = true;
-    for (const Where &where : partLines) {
+    for (const Where &where : partLines)
         marks << read(where);
-        all = all && marks.last().hasOffset();
-    }
-    double offset[3] = { 0.0, 0.0, 0.0 };
-    if (!all)
-        firstOffset(step, partLines, offset);
-    for (PartMark &mark : marks)
-        if (all || !mark.hasOffset())
-            std::copy(offset, offset + 3, mark.offset);
-    if (!marks.isEmpty())
-        write(marks, all ? "MovePartBack" : "MovePartAside");
-}
-
-void PartMarks::editTransparency(const QVector<Where> &partLines)
-{
-    QVector<PartMark> marks;
-    for (const Where &where : partLines) {
-        const PartMark mark = read(where);
-        if (mark.hasOffset())
-            marks << mark;
-    }
     if (marks.isEmpty())
         return;
+    const auto first = std::find_if(marks.cbegin(), marks.cend(), [] (const PartMark &mark) { return mark.hasOffset(); });
+    const bool anyOffset = first != marks.cend();
 
     QDialog dialog(gui);
-    dialog.setObjectName("partTransparencyDialog");
-    dialog.setWindowTitle(QObject::tr("Show Part Also at Its Place"));
+    dialog.setObjectName("partAsideDialog");
+    dialog.setWindowTitle(QObject::tr("Move Aside with an Arrow"));
     QSlider *slider = new QSlider(Qt::Horizontal, &dialog);
     slider->setObjectName("partTransparencySlider");
     slider->setRange(0, 100);
@@ -741,8 +738,8 @@ void PartMarks::editTransparency(const QVector<Where> &partLines)
     box->setSuffix(QObject::tr(" %"));
     QObject::connect(slider, &QSlider::valueChanged, box, &QSpinBox::setValue);
     QObject::connect(box, QOverload<int>::of(&QSpinBox::valueChanged), slider, &QSlider::setValue);
-    slider->setValue(marks.first().showsPlace() ? qRound(marks.first().transparency) : proposedTransparency);
-    box->setToolTip(QObject::tr("0 % is opaque, with 100 % the part is only shown aside"));
+    slider->setValue(anyOffset ? qRound(first->transparency) : proposedTransparency);
+    box->setToolTip(QObject::tr("The part in its place: opaque with 0 %, invisible with 100 %"));
     slider->setToolTip(box->toolTip());
 
     QHBoxLayout *row = new QHBoxLayout;
@@ -751,20 +748,40 @@ void PartMarks::editTransparency(const QVector<Where> &partLines)
     QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    const int PutBack = 2;
+    if (anyOffset) {
+        QPushButton *back = buttons->addButton(QObject::tr("Put Back"), QDialogButtonBox::ResetRole);
+        back->setToolTip(QObject::tr("Show the part only in its place again"));
+        QObject::connect(back, &QPushButton::clicked, &dialog, [&dialog] () { dialog.done(PutBack); });
+    }
     QFormLayout *layout = new QFormLayout(&dialog);
-    layout->addRow(QObject::tr("Transparency:"), row);
+    layout->addRow(QObject::tr("Transparency in its place:"), row);
     layout->addRow(buttons);
-    if (dialog.exec() != QDialog::Accepted)
+    const int result = dialog.exec();
+    if (result == QDialog::Rejected)
         return;
 
-    const int value = box->value();
-    if (value < 100)
-        proposedTransparency = value;
-    if (std::all_of(marks.begin(), marks.end(), [value] (const PartMark &mark) { return mark.transparency == value; }))
+    if (result == PutBack) {
+        for (PartMark &mark : marks)
+            std::fill(mark.offset, mark.offset + 3, 0.0);
+        write(marks, "MovePartBack");
         return;
-    for (PartMark &mark : marks)
+    }
+
+    const int value = box->value();
+    proposedTransparency = value;
+    const bool allMoved = std::all_of(marks.cbegin(), marks.cend(), [] (const PartMark &mark) { return mark.hasOffset(); });
+    if (allMoved && std::all_of(marks.cbegin(), marks.cend(), [value] (const PartMark &mark) { return qRound(mark.transparency) == value; }))
+        return;
+    double offset[3] = { 0.0, 0.0, 0.0 };
+    if (!allMoved)
+        firstOffset(step, partLines, offset);
+    for (PartMark &mark : marks) {
+        if (!mark.hasOffset())
+            std::copy(offset, offset + 3, mark.offset);
         mark.transparency = value;
-    write(marks, "PartTransparency");
+    }
+    write(marks, allMoved ? "PartTransparency" : "MovePartAside");
 }
 
 /****************************************************************************
@@ -780,8 +797,12 @@ void PartMarks::addToAssembly(CsiItem *csiItem, const QVector<PartMark> &marks, 
             continue;
         const QImage mask = mark.mask.size() == assembly.size() ? mark.mask : mark.mask.scaled(assembly.size());
         if (mark.frame) {
+            // always where the part belongs
+            QImage place = mark.placeMask.isNull() ? mask : mark.placeMask;
+            if (place.size() != assembly.size())
+                place = place.scaled(assembly.size());
             QPoint position;
-            const QImage image = ImageOutline::outline(mask, color, thickness, position);
+            const QImage image = ImageOutline::outline(place, color, thickness, position);
             if (!image.isNull())
                 (new FrameItem(QPixmap::fromImage(image), csiItem))->setPos(position);
         }
@@ -797,8 +818,7 @@ void PartMarks::addToMenu(QMenu &menu, CsiItem *csiItem, const QPointF &position
     // actions of the menu that was shown before
     delete frameAction;
     delete offsetAction;
-    delete placeAction;
-    frameAction = offsetAction = placeAction = nullptr;
+    frameAction = offsetAction = nullptr;
 
     Step *step = csiItem->step;
     if (!step || step->displayStep != DT_DEFAULT)
@@ -815,6 +835,9 @@ void PartMarks::addToMenu(QMenu &menu, CsiItem *csiItem, const QPointF &position
     if (!isLoaded() && (!step->loadTheViewer() || !isLoaded()))
         return;
     const lcPiece *piece = pieceAt(projection, position);
+    // the 3D viewer has the part only aside, but it can also be visible in its place
+    if (const lcPiece *inPlace = pieceInPlaceAt(step, csiItem->pixmap().size(), position))
+        piece = inPlace;
     if (!piece)
         return;
 
@@ -830,38 +853,28 @@ void PartMarks::addToMenu(QMenu &menu, CsiItem *csiItem, const QPointF &position
     frameAction = new QAction(QObject::tr("Highlight %1 with a Frame").arg(name), gui);
     frameAction->setCheckable(true);
     frameAction->setChecked(mark.frame);
-    offsetAction = new QAction(QObject::tr("Move %1 Aside with an Arrow").arg(name), gui);
+    offsetAction = new QAction(QObject::tr("Move %1 Aside with an Arrow...").arg(name), gui);
     offsetAction->setCheckable(true);
     offsetAction->setChecked(mark.hasOffset());
     for (QAction *action : { frameAction, offsetAction }) {
         action->setEnabled(possible);
         action->setStatusTip(!possible ? QObject::tr("Only parts that are added in this step can be highlighted")
                              : action == frameAction ? QObject::tr("Show a frame around this part in this step")
-                             : QObject::tr("Show this part away from its place in this step, drag it with the mouse to move it"));
+                             : QObject::tr("Show this part away from its place in this step, and set how transparent it is in its place"));
         action->setToolTip(action->statusTip());
         menu.addAction(action);
     }
-    placeAction = new QAction(QObject::tr("Show %1 Also at Its Place...").arg(name), gui);
-    placeAction->setCheckable(true);
-    placeAction->setChecked(mark.showsPlace());
-    placeAction->setEnabled(mark.hasOffset());
-    placeAction->setStatusTip(mark.hasOffset() ? QObject::tr("Show this part transparently in its place too, and set the transparency")
-                                               : QObject::tr("Move the part aside first"));
-    placeAction->setToolTip(placeAction->statusTip());
-    menu.addAction(placeAction);
     menu.setToolTipsVisible(true);
     menu.addSeparator();
 }
 
 bool PartMarks::trigger(QAction *action)
 {
-    if (!action || (action != frameAction && action != offsetAction && action != placeAction))
+    if (!action || (action != frameAction && action != offsetAction))
         return false;
     if (action == frameAction)
         toggleFrame({ menuPart });
-    else if (action == placeAction)
-        editTransparency({ menuPart });
     else
-        toggleOffset(menuStep, { menuPart });
+        moveAside(menuStep, { menuPart });
     return true;
 }

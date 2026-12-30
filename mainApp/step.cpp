@@ -857,8 +857,10 @@ QImage Step::renderOutlineMask(
     QStringList  const &csiParts,
     QStringList  const &outlineParts,
     QString      const &suffix,
-    Meta               &_meta)
+    Meta               &_meta,
+    bool                inPlace)
 {
+  QStringList placeLines;
   QCryptographicHash hash(QCryptographicHash::Sha1);
   QSet<QString> written;
   QStringList remaining = outlineParts;
@@ -868,6 +870,8 @@ QImage Step::renderOutlineMask(
     const bool outlined = remaining.removeOne(line);
     parts << SubmodelRender::colouredLine(line, outlined ? ImageOutline::HighlightedColour : ImageOutline::OtherColour,
                           outlined ? "mono_in_" : "mono_out_", hash, written);
+    if (inPlace && outlined)
+      placeLines << parts.last();
   }
   hash.addData(parts.join('\n').toUtf8());
   hash.addData(QFileInfo(pngName).lastModified().toString(Qt::ISODateWithMs).toUtf8()); // camera settings
@@ -899,8 +903,10 @@ QImage Step::renderOutlineMask(
   if (csiStepMeta.cameraAngles.customViewpoint() || rotStepMeta.value().type.toUpper() != QLatin1String("ABS"))
     cameraAngles.setValues(csiStepMeta.cameraAngles.value(0),csiStepMeta.cameraAngles.value(1));
 
+  Render::notCenteredParts = placeLines;      // the model has the same position as in the assembly image
   QImage mask = SubmodelRender::mask(this,addLine,parts,top.modelName,cameraAngles,meta,
                                      calledOut ? NTypeCalledOut : multiStep ? NTypeMultiStep : NTypeDefault);
+  Render::notCenteredParts.clear();
   if (mask.isNull()) {
     emit gui->messageSig(LOG_ERROR,QObject::tr("Cannot render the outline of parts in %1.").arg(top.modelName));
     return mask;
@@ -909,7 +915,8 @@ QImage Step::renderOutlineMask(
   const QSize size = QImageReader(pngName).size();
   const PartMarks::Projection projection = PartMarks::Projection::read(pngName);
   const PartMarks::Projection maskProjection = PartMarks::Projection::fromText(mask.text(PartMarks::TextKey));
-  if (projection.isValid() && maskProjection.isValid() && size.isValid() && size != mask.size()) {
+  if (projection.isValid() && maskProjection.isValid() && size.isValid() &&
+      (size != mask.size() || ! projection.origin(maskProjection).isNull())) {
     QImage larger(size, QImage::Format_Grayscale8);
     larger.fill(0);
     QPainter painter(&larger);
@@ -948,7 +955,7 @@ void Step::addPartsInPlace(
   // one image for every transparency
   QVector<double> transparencies;
   for (const PartMark &mark : placeMarks)
-    if (mark.showsPlace() && ! transparencies.contains(mark.transparency))
+    if (mark.needsPlace() && ! transparencies.contains(mark.transparency))
       transparencies << mark.transparency;
 
   if (transparencies.isEmpty())
@@ -1005,6 +1012,11 @@ void Step::createPartMarks(
       mark.position[i] = coordinate(rotated[index], i);
     modelAxes(mark.axes, addLine);
     mark.mask = renderOutlineMask(addLine, csiParts, QStringList(mark.shiftedLine), QString("part%1").arg(partMarks.size() + 1), meta);
+    if (mark.needsPlace() && Preferences::preferredRenderer == RENDERER_NATIVE) {
+      QStringList parts = csiParts;
+      parts.insert(index + 1, mark.line);
+      mark.placeMask = renderOutlineMask(addLine, parts, QStringList(mark.line), QString("place%1").arg(partMarks.size() + 1), meta, true/*inPlace*/);
+    }
     partMarks << mark;
   }
 }

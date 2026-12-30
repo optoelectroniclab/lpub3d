@@ -58,6 +58,7 @@
 #include "step.h"
 #include "csiitem.h"
 #include "stepparts.h"
+#include "maincolor.h"
 #include "texteditdialog.h"
 #include "stickerparts.h"
 #include "blenderpreferences.h"
@@ -3788,6 +3789,7 @@ void Gui::initialize()
 
   createActions();
   StepParts::createActions();
+  MainColor::createActions();
   createMenus();
   createToolBars();
   createStatusBar();
@@ -7147,6 +7149,7 @@ void Gui::createMenus()
     setupMenu->addAction(gui->getAct("fadeStepsSetupAct.1"));
     setupMenu->addAction(gui->getAct("highlightStepSetupAct.1"));
     setupMenu->addSeparator();
+    MainColor::addToMenu(setupMenu);
     setupMenu->setDisabled(true);
 
     QMenu *editorMenu = configMenu->addMenu("Edit Parameter Files...");

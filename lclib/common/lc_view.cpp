@@ -2957,7 +2957,9 @@ void lcView::OnMiddleButtonDown()
 		return;
 	}
 
-	lcTrackTool OverrideTool = GetOverrideTrackTool(Qt::MiddleButton);
+/*** LPub3D Mod - preview widget for LPub3D ***/
+	lcTrackTool OverrideTool = mViewType == lcViewType::Preview ? lcTrackTool::Pan : GetOverrideTrackTool(Qt::MiddleButton);
+/*** LPub3D Mod end ***/
 
 	if (OverrideTool != lcTrackTool::None)
 	{

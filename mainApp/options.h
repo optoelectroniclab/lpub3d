@@ -155,6 +155,7 @@ public:
   float EdgeSaturation;
   float LightDarkIndex;
   bool IsOrtho;
+  QStringList ViewSection; // see viewsection.h, empty for the complete assembly
   bool ZoomExtents;
   bool AutoEdgeColor;
   bool LPubFadeHighlight;

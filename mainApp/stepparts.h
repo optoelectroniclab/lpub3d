@@ -9,8 +9,9 @@
 
 /****************************************************************************
  *
- * Move the parts that are selected in the 3D viewer to another step. This
- * moves the lines in the model file.
+ * Move the parts that are selected in the 3D viewer, or all parts of a page, to
+ * another step. This moves the lines in the model file. A step that has no parts
+ * anymore is removed.
  *
  ***************************************************************************/
 
@@ -26,6 +27,9 @@ namespace StepParts
 
     /* add the actions to the menu of the 3D viewer, enabled if they are possible for the selected parts */
     void addToMenu(QMenu *menu);
+
+    /* add the actions that move all parts of the page to the menu of the page, enabled if they are possible */
+    void addPageToMenu(QMenu *menu);
 }
 
 #endif // STEPPARTS_H

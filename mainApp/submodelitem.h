@@ -168,7 +168,7 @@ class SubModel : public Placement {
     void setFlag(QGraphicsItem::GraphicsItemFlag flag,bool value);
     bool rotateModel(QString ldrName, QString subModel, const QString color, bool noCA, bool coverPagePreview);
 
-    void setSubModel(QString &modelName, Meta &meta);
+    void setSubModel(QString &modelName, Meta &meta, const QString &colour);
 
     int tsize() // always 1
     {

@@ -46,6 +46,8 @@
 #include "lc_application.h"
 #include "imageoutline.h"
 #include "stepcamera.h"
+#include "maincolor.h"
+#include "viewsection.h"
 #include "submodelusage.h"
 #include "positionlock.h"
 #include "submodelpages.h"
@@ -191,6 +193,7 @@ Step::Step(
       csiStepMeta.cameraZNear      = _meta.LPub.assem.cameraZNear;
       csiStepMeta.cameraZFar       = _meta.LPub.assem.cameraZFar;
       csiStepMeta.isOrtho          = _meta.LPub.assem.isOrtho;
+      csiStepMeta.viewSection      = _meta.LPub.assem.viewSection;
       csiStepMeta.imageSize        = _meta.LPub.assem.imageSize;
       csiStepMeta.target           = _meta.LPub.assem.target;
       csiStepMeta.position         = _meta.LPub.assem.position;
@@ -368,6 +371,14 @@ int Step::createCsi(
   // the same step can have another projection in a callout
   if (nativeRenderer && StepCamera::isOrtho(csiStepMeta.isOrtho))
       key.append("_ORTHO");
+  const ViewSection section(csiStepMeta.viewSection.value());
+  if (nativeRenderer && section.isValid())
+      key.append("_SECTION" + section.key());
+  // images of older versions do not have the main color, or the color of a submodel that is the only part
+  if (MainColor::code() != QLatin1String(LDRAW_MAIN_MATERIAL_COLOUR))
+      key.append("_MAIN" + MainColor::code());
+  if (Render::isColoredSubfile(csiParts))
+      key.append("_SUB");
   pngName = QDir::toNativeSeparators(QString("%1%2%3.png").arg(csiPngFilePath, QDir::separator(), key));
 
   // image path max length check - warning when approaching and hard stop when exceeded.
@@ -735,6 +746,7 @@ int Step::createCsi(
          meta.LPub.assem.modelScale     = csiStepMeta.modelScale;
          meta.LPub.assem.cameraFoV      = csiStepMeta.cameraFoV;
          meta.LPub.assem.isOrtho        = csiStepMeta.isOrtho;
+         meta.LPub.assem.viewSection    = csiStepMeta.viewSection;
          meta.LPub.assem.imageSize      = csiStepMeta.imageSize;
          meta.LPub.assem.target         = csiStepMeta.target;
 
@@ -897,6 +909,7 @@ QImage Step::renderOutlineMask(
   meta.LPub.assem.modelScale     = csiStepMeta.modelScale;
   meta.LPub.assem.cameraFoV      = csiStepMeta.cameraFoV;
   meta.LPub.assem.isOrtho        = csiStepMeta.isOrtho;
+  meta.LPub.assem.viewSection    = csiStepMeta.viewSection;
   meta.LPub.assem.imageSize      = csiStepMeta.imageSize;
   meta.LPub.assem.target         = csiStepMeta.target;
   meta.LPub.assem.ldviewParms    = Render::getRenderer() == RENDERER_LDGLITE ? ldgliteParms : ldviewParms;

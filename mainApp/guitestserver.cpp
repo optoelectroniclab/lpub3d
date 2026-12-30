@@ -308,7 +308,7 @@ QString GuiTestServer::execute(const QStringList &request)
     }
     if (command == "key") { // widget, key as in QKeySequence: also works if the window is in the background
         QWidget *widget = qobject_cast<QWidget *>(object(name));
-        const QKeySequence keys(request.value(2));
+        const QKeySequence keys(request.value(2), QKeySequence::PortableText);
         if (!widget || keys.isEmpty())
             return "error: no widget or key";
 #if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
@@ -321,7 +321,7 @@ QString GuiTestServer::execute(const QStringList &request)
         QCoreApplication::postEvent(widget, new QFocusEvent(QEvent::FocusIn));
         QCoreApplication::postEvent(widget, new QKeyEvent(QEvent::KeyPress, key, modifiers));
         QCoreApplication::postEvent(widget, new QKeyEvent(QEvent::KeyRelease, key, modifiers));
-        return "ok";
+        return QString("ok %1 to %2").arg(key, 0, 16).arg(widget->metaObject()->className());
     }
     if (command == "drag") {
         // without movement it is a mouse click
@@ -352,11 +352,24 @@ QString GuiTestServer::execute(const QStringList &request)
             post(QEvent::MouseButtonRelease, from, Qt::LeftButton, Qt::NoButton);
             return "ok";
         }
-        post(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        const Qt::MouseButton button = request.value(6) == "middle" ? Qt::MiddleButton : Qt::LeftButton;
+        post(QEvent::MouseButtonPress, from, button, button);
         const int steps = from == to ? 0 : 10;
         for (int i = 1; i <= steps; i++)
-            post(QEvent::MouseMove, from + (to - from) * i / steps, Qt::NoButton, Qt::LeftButton);
-        post(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+            post(QEvent::MouseMove, from + (to - from) * i / steps, Qt::NoButton, button);
+        post(QEvent::MouseButtonRelease, to, button, Qt::NoButton);
+        return "ok";
+    }
+    if (command == "wheel") { // widget, x, y, steps
+        QWidget *widget = qobject_cast<QWidget *>(object(name));
+        if (!widget || request.size() < 5)
+            return "error: no widget";
+        const QPoint position(request[2].toInt(), request[3].toInt());
+        const int steps = request[4].toInt();
+        for (int i = 0; i < qAbs(steps); i++)
+            QCoreApplication::postEvent(widget, new QWheelEvent(position, widget->mapToGlobal(position), QPoint(),
+                                                                QPoint(0, steps > 0 ? 120 : -120), Qt::NoButton,
+                                                                Qt::NoModifier, Qt::NoScrollPhase, false));
         return "ok";
     }
     if (command == "items") {

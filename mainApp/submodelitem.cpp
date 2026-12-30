@@ -27,6 +27,7 @@
 
 #include "submodelitem.h"
 #include "submodelusage.h"
+#include "maincolor.h"
 #include "step.h"
 #include "ranges.h"
 #include "callout.h"
@@ -138,7 +139,8 @@ SubModel::SubModel()
 
 void SubModel::setSubModel(
   QString &_file,
-  Meta    &_meta)
+  Meta    &_meta,
+  const QString &_colour)
 {
   subModelMeta  = _meta.LPub.subModel;
 
@@ -167,10 +169,10 @@ void SubModel::setSubModel(
                         .arg(fileInfo.completeBaseName(),
                              SUBMODEL_IMAGE_BASENAME)
                         .arg(Preferences::preferredRenderer)
-                        .arg(LDRAW_MAIN_MATERIAL_COLOUR);
+                        .arg(_colour);
 
   if ( ! parts.contains(key)) {
-      SubModelPart *part = new SubModelPart(type,LDRAW_MAIN_MATERIAL_COLOUR);
+      SubModelPart *part = new SubModelPart(type,_colour);
       part->description  = Pli::titleDescription(type);
       part->instanceMeta = subModelMeta.instance;
       part->csiMargin    = subModelMeta.part.margin;
@@ -190,7 +192,7 @@ bool SubModel::rotateModel(QString ldrName, QString subModel, const QString colo
 
    // Populate rotatedModel list
    if (Preferences::buildModEnabled)
-       rotatedModel = lpub->ldrawFile.smiContents(subModel);
+       rotatedModel = MainColor::colored(lpub->ldrawFile.smiContents(subModel),color);
    else
        rotatedModel << QString("1 %1 0 0 0 1 0 0 0 1 0 0 0 1 %2").arg(color, subModel);
 
@@ -371,7 +373,7 @@ int SubModel::createSubModelImage(
           QString modelName = type.toLower();
           QStringList unrotatedModel;
           if (Preferences::buildModEnabled)
-              unrotatedModel = lpub->ldrawFile.smiContents(modelName);
+              unrotatedModel = MainColor::colored(lpub->ldrawFile.smiContents(modelName),color);
           else
               unrotatedModel << QString("1 %1 0 0 0 1 0 0 0 1 0 0 0 1 %2").arg(color, modelName);
 

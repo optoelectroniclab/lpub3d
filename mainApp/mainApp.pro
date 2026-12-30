@@ -563,6 +563,8 @@ HEADERS += \
     pagecount.h \
     positionlock.h \
     stepcamera.h \
+    maincolor.h \
+    viewsection.h \
     stepparts.h \
     stickerparts.h \
     submodelcolordialog.h \
@@ -702,6 +704,8 @@ SOURCES += \
     pagecount.cpp \
     positionlock.cpp \
     stepcamera.cpp \
+    maincolor.cpp \
+    viewsection.cpp \
     plilayout.cpp \
     stepparts.cpp \
     stickerparts.cpp \

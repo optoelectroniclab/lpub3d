@@ -25,6 +25,7 @@
 #define STEPCAMERA_H
 
 #include <QList>
+#include <QStringList>
 
 #include "metatypes.h"
 #include "where.h"
@@ -60,6 +61,13 @@ namespace StepCamera
 
     /* set the angles of a step of a step group, and of the other steps if the user wants that */
     void setGroupStep(Step *step, const CameraAnglesData &data);
+
+    /*
+     * The 3D view on the page: set the angles of an assembly image (nullptr: keep them), and the section
+     * of the assembly that it shows (nullptr: keep it, empty list: show the complete assembly).
+     * See viewsection.h. In a step group the angles are also for the other steps, if the user wants that.
+     */
+    void setView(CsiItem *item, const CameraAnglesData *angles, const QStringList *section);
 
     /*
      * Add the next steps to the page. They get the angles and the size of the last step of the page,

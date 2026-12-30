@@ -58,6 +58,7 @@
 #include "camera.h"
 #include "partmarks.h"
 #include "stepcamera.h"
+#include "viewsection.h"
 #include "lc_qhtmldialog.h"
 #include "lc_partselectionwidget.h"
 
@@ -2866,6 +2867,7 @@ int Native::renderCsi(
   float cameraZNear    = meta.LPub.assem.cameraZNear.value();
   float cameraZFar     = meta.LPub.assem.cameraZFar.value();
   bool  isOrtho        = StepCamera::isOrtho(meta.LPub.assem.isOrtho);
+  QStringList viewSection = meta.LPub.assem.viewSection.value();
   bool  customViewpoint= meta.LPub.assem.cameraAngles.customViewpoint();
   bool  fadeParts      = meta.LPub.assem.fadeSteps.enable.value();
   bool  highlightParts = meta.LPub.assem.highlightStep.enable.value();
@@ -2890,6 +2892,7 @@ int Native::renderCsi(
     cameraZNear        = meta.LPub.callout.csi.cameraZNear.value();
     cameraZFar         = meta.LPub.callout.csi.cameraZFar.value();
     isOrtho            = StepCamera::isOrtho(meta.LPub.callout.csi.isOrtho);
+    viewSection        = meta.LPub.callout.csi.viewSection.value();
     fadeParts          = meta.LPub.callout.csi.fadeSteps.enable.value();
     highlightParts     = meta.LPub.callout.csi.highlightStep.enable.value();
     lpubFade           = meta.LPub.callout.csi.fadeSteps.lpubFade.value();
@@ -2912,6 +2915,7 @@ int Native::renderCsi(
     cameraZNear        = meta.LPub.multiStep.csi.cameraZNear.value();
     cameraZFar         = meta.LPub.multiStep.csi.cameraZFar.value();
     isOrtho            = StepCamera::isOrtho(meta.LPub.multiStep.csi.isOrtho);
+    viewSection        = meta.LPub.multiStep.csi.viewSection.value();
     fadeParts          = meta.LPub.multiStep.csi.fadeSteps.enable.value();
     highlightParts     = meta.LPub.multiStep.csi.highlightStep.enable.value();
     lpubFade           = meta.LPub.multiStep.csi.fadeSteps.lpubFade.value();
@@ -2944,6 +2948,7 @@ int Native::renderCsi(
     Options->ImageWidth        = useImageSize ? int(meta.LPub.assem.imageSize.value(XX)) : LPub::pageSize(meta.LPub.page, XX);
     Options->InputFileName     = ldrName;
     Options->IsOrtho           = isOrtho;
+    Options->ViewSection       = viewSection;
     Options->Viewpoint         = static_cast<int>(cameraView);
     Options->CustomViewpoint   = customViewpoint;
     Options->Latitude          = noCA ? 0.0f : cameraAngleX;
@@ -3491,6 +3496,15 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
         ImageWidth   = int(O->PageWidth);
         ImageHeight  = int(UseImageSize ? O->PageHeight / 2 : O->PageHeight);
 
+        // only a section of the assembly: the image has the size of the section
+        const ViewSection Section(O->ImageType == Options::CSI && DefaultCamera ? O->ViewSection : QStringList());
+        if (Section.isValid())
+        {
+            const QSize SectionSize = Section.imageSize(O->ModelScale, resolutionType() == DPI ? O->Resolution : O->Resolution * 2.54f);
+            ImageWidth  = SectionSize.width();
+            ImageHeight = SectionSize.height();
+        }
+
         const lcStep CurrentStep = ActiveModel->GetCurrentStep();
         const lcStep ImageStep   = ActiveModel->GetLastStep();
 
@@ -3501,6 +3515,8 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
         else
             ImageView->SetCamera(O->CameraName);
         ImageView->SetProjection(IsOrtho);
+        if (Section.isValid())
+            Section.applyTo(ImageView->GetCamera());
         ImageView->SetOffscreenContext();
         ImageView->MakeCurrent();
 
@@ -3546,13 +3562,17 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
             if (!ActiveModel->IsActive())
                 ActiveModel->CalculateStep(LC_STEP_MAX);
 
-            auto CalculateImageBounds = [&O, &UseImageSize](NativeImage& Image)
+            auto CalculateImageBounds = [&O, &UseImageSize, &Section](NativeImage& Image)
             {
                 QImage& RenderedImage = Image.RenderedImage;
                 int Width  = RenderedImage.width();
                 int Height = RenderedImage.height();
 
-                if (UseImageSize)
+                if (Section.isValid())
+                {
+                    Image.Bounds = RenderedImage.rect();
+                }
+                else if (UseImageSize)
                 {
                     int AdjX = (Width - O->ImageWidth) / 2;
                     int AdjY = (Height - O->ImageHeight) / 2;
@@ -3589,7 +3609,7 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
             // past its edges. While the model touches an edge, render again on a
             // larger canvas with the field of view widened by the same factor, so
             // the model keeps its size in pixels and only the canvas grows.
-            if (!UseImageSize)
+            if (!UseImageSize && !Section.isValid())
             {
                 lcCamera* ImageCamera = ImageView->GetCamera();
                 const float BaseFoV   = ImageCamera->m_fovy;
@@ -4198,8 +4218,35 @@ const QString Render::getRenderModelFile(int renderType, bool saveCurrentModel) 
     return modelFile;
 }
 
+bool Render::isColoredSubfile(const QStringList &partLines)
+{
+    static const QRegularExpression part("^[1-5]\\s+");
+    QString submodelLine;
+    for (const QString &line : partLines) {
+        if (!line.contains(part))
+            continue;
+        if (!submodelLine.isEmpty() || !lpub->ldrawFile.isSingleSubfileLine(line))
+            return false;
+        submodelLine = line;
+    }
+    if (submodelLine.isEmpty())
+        return false;
+    QStringList tokens;
+    split(submodelLine, tokens);
+    if (tokens[1] != QLatin1String(LDRAW_MAIN_MATERIAL_COLOUR))
+        return true;
+    for (int i = 0; i < 9; i++)
+        if (qAbs(tokens[5 + i].toDouble() - (i % 4 ? 0.0 : 1.0)) > 1e-6)
+            return true;
+    return false;
+}
+
 bool Render::isSingleSubfile(const QStringList &partLines)
 {
+    // the parts of the submodel would lose its color and rotation
+    if (isColoredSubfile(partLines))
+        return false;
+
     int lineIndex = 0;
     bool singleSubfile = false;
     if (partLines.isEmpty())

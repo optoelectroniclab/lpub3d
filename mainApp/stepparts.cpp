@@ -22,6 +22,8 @@
 #include "project.h"
 
 #include "lpub.h"
+#include "ranges.h"
+#include "range.h"
 #include "step.h"
 #include "partmarks.h"
 
@@ -32,6 +34,9 @@ enum Target { PreviousStep, NextStep, NewStep, NumTargets };
 
 // frame, moved aside
 QAction *markActions[2] = {};
+
+// all parts of the page to the previous or next step
+QAction *pageActions[2] = {};
 
 QAction *actions[NumTargets] = { nullptr, nullptr, nullptr };
 
@@ -78,6 +83,7 @@ struct Change
     QString            modelName;
     QVector<Item>      moved;
     QVector<Insertion> insertions;
+    QSet<int>          removed;     // lines of steps that have no parts anymore
     QString            problem;     // why it is not possible
 };
 
@@ -217,12 +223,114 @@ QVector<Where> selectedPartsOfStep()
     return result;
 }
 
-Change findChange(Target target)
+/* the lines of all parts that are added on the page */
+QSet<int> pagePartLines(QString &modelName)
+{
+    QSet<int> result;
+    static const QRegularExpression part("^\\s*1\\s");
+    for (AbstractStepsElement *element : lpub->page.list) {
+        Range *range = dynamic_cast<Range *>(element);
+        if (!range)
+            continue;
+        for (AbstractRangeElement *rangeElement : range->list) {
+            Step *step = dynamic_cast<Step *>(rangeElement);
+            if (!step)
+                continue;
+            const Where top = step->topOfStep(), bottom = step->bottomOfStep();
+            if (modelName.isEmpty())
+                modelName = top.modelName;
+            if (top.modelName != modelName)
+                return QSet<int>();
+            for (int i = top.lineNumber; i <= bottom.lineNumber && i < lpub->ldrawFile.size(modelName); i++)
+                if (gui->readLine(Where(modelName, i)).contains(part))
+                    result << i;
+        }
+    }
+    return result;
+}
+
+/*
+ * Lines to remove because a step has no parts anymore: its settings, they would change the next step, and its STEP
+ * line. Also dividers of a step group with no step on one side, and the lines of a step group without parts.
+ */
+void removeEmptySteps(const QStringList &lines, const QVector<Segment> &segments, Change &change)
+{
+    static const QRegularExpression setting("^\\s*0\\s+(!?LPUB\\s.*\\sLOCAL(\\s|$)|!LEOCAD\\s+STEP\\s+NAME\\s)");
+    static const QRegularExpression keepStep("^\\s*([2-5]\\s|0\\s+!?LPUB\\s+INSERT\\s)");
+    static const QRegularExpression stepLine("^\\s*0\\s+STEP\\b");
+    static const QRegularExpression groupLine("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+(\\S+)(\\s+GLOBAL\\b)?");
+    static const QRegularExpression part("^\\s*1\\s");
+
+    QSet<int> moved;
+    for (const Item &item : change.moved)
+        for (int i = item.first; i <= item.last; i++)
+            moved << i;
+
+    bool empty = false;
+    int first = 0;
+    for (const Segment &segment : segments) {
+        bool keep = !segment.selected();
+        for (const Item &item : segment.items)
+            keep |= item.parts && !item.selected;
+        for (int i = first; i < segment.end && !keep; i++)
+            keep = lines[i].contains(keepStep);
+        if (!keep) {
+            empty = true;
+            for (int i = first; i < segment.end; i++)
+                if (!moved.contains(i) && lines[i].contains(setting) && !lines[i].contains(" GLOBAL "))
+                    change.removed << i;
+            if (segment.end < lines.size() && lines[segment.end].contains(stepLine))
+                change.removed << segment.end;
+        }
+        first = segment.end + 1;
+    }
+    if (!empty)
+        return;
+
+    int  begin = -1, divider = -1;
+    bool partsInGroup = false, partsHere = false;
+    for (int i = 0; i < lines.size(); i++) {
+        if (moved.contains(i))
+            continue;
+        if (lines[i].contains(part)) {
+            partsInGroup = partsHere = true;
+            continue;
+        }
+        const QRegularExpressionMatch match = groupLine.match(lines[i]);
+        if (!match.hasMatch() || match.capturedLength(2))
+            continue;
+        const QString type = match.captured(1);
+        if (type == QLatin1String("BEGIN")) {
+            begin = i;
+            divider = -1;
+            partsInGroup = partsHere = false;
+        } else if (type == QLatin1String("DIVIDER") && begin >= 0) {
+            if (partsHere)
+                divider = i;
+            else
+                change.removed << i;
+            partsHere = false;
+        } else if (type == QLatin1String("END") && begin >= 0) {
+            if (!partsHere && divider >= 0)
+                change.removed << divider;
+            if (!partsInGroup)
+                for (int line = begin; line <= i; line++) {
+                    const QRegularExpressionMatch groupMatch = groupLine.match(lines[line]);
+                    if (!moved.contains(line) && groupMatch.hasMatch() && !groupMatch.capturedLength(2))
+                        change.removed << line;
+                }
+            begin = -1;
+        }
+    }
+}
+
+Change findChange(Target target, bool page = false)
 {
     Change change;
-    const QSet<int> selectedLines = selectedPartLines(change.modelName);
+    const QSet<int> selectedLines = page ? pagePartLines(change.modelName) : selectedPartLines(change.modelName);
     if (selectedLines.isEmpty()) {
-        change.problem = QObject::tr("Select parts of the step in the 3D viewer first");
+        change.problem = page ? QObject::tr("There are no parts on this page that can be moved")
+                              : QObject::tr("Select parts of the step in the 3D viewer first");
         return change;
     }
 
@@ -295,12 +403,20 @@ Change findChange(Target target)
         return change;
     }
 
+    // all steps of a page to the same step
+    int firstSelected = -1, lastSelected = -1;
+    for (int i = 0; i < segments.size(); i++)
+        if (segments[i].selected()) {
+            firstSelected = firstSelected < 0 ? i : firstSelected;
+            lastSelected  = i;
+        }
+
     for (int i = 0; i < segments.size(); i++) {
         if (!segments[i].selected())
             continue;
         // lines without parts between two STEP lines are not a step
         const int direction = target == NextStep ? 1 : -1;
-        int other = i + direction;
+        int other = (!page ? i : target == NextStep ? lastSelected : firstSelected) + direction;
         while (other >= 0 && other < segments.size() && !segments[other].hasParts())
             other += direction;
         if (other < 0 || other >= segments.size()) {
@@ -309,16 +425,23 @@ Change findChange(Target target)
         }
         QStringList moved;
         moveItems(segments[i], moved);
-        change.insertions << Insertion{ endOfParts(segments[other]), moved };
+        const int before = endOfParts(segments[other]);
+        if (page && !change.insertions.isEmpty())
+            change.insertions.last().lines << moved;
+        else
+            change.insertions << Insertion{ before, moved };
     }
+    // several steps can move at the same time: a step that gets parts is not empty
+    if (page || firstSelected == lastSelected)
+        removeEmptySteps(lines, segments, change);
     return change;
 }
 
-void apply(Target target)
+void apply(Target target, bool page = false)
 {
     if (!gui->saveBuildModification())
         return;
-    const Change change = findChange(target);
+    const Change change = findChange(target, page);
     if (!change.problem.isEmpty()) {
         emit gui->messageSig(LOG_INFO_STATUS, change.problem);
         return;
@@ -331,11 +454,19 @@ void apply(Target target)
         edits << Edit{ insertion.before, &insertion.lines, nullptr };
     for (const Item &item : change.moved)
         edits << Edit{ item.first, nullptr, &item };
+    QVector<Item> removed;
+    for (int line : change.removed)
+        removed << Item{ line, line };
+    for (const Item &item : removed)
+        edits << Edit{ item.first, nullptr, &item };
     std::stable_sort(edits.begin(), edits.end(), [] (const Edit &a, const Edit &b) {
         return a.line != b.line ? a.line > b.line : a.item && !b.item;
     });
 
     const char *names[NumTargets] = { "MoveToPreviousStep", "MoveToNextStep", "MoveToNewStep" };
+    // the page of the previous step is the one before, because this page does not exist anymore
+    if (page && target == PreviousStep && Gui::displayPageNum > 1)
+        Gui::displayPageNum--;
     gui->beginMacro(names[target]);
     for (const Edit &edit : edits) {
         if (edit.item) {
@@ -369,6 +500,13 @@ void StepParts::createActions()
         // the page and the 3D viewer are updated, so the menu of the viewer has to be closed before
         QObject::connect(actions[i], &QAction::triggered, gui, [i] () { apply(Target(i)); }, Qt::QueuedConnection);
     }
+    pageActions[0] = new QAction(QObject::tr("Move All Parts to Previous Step"), gui);
+    pageActions[0]->setObjectName("movePagePreviousStepAct");
+    pageActions[1] = new QAction(QObject::tr("Move All Parts to Next Step"), gui);
+    pageActions[1]->setObjectName("movePageNextStepAct");
+    for (int i = 0; i < 2; i++)
+        QObject::connect(pageActions[i], &QAction::triggered, gui, [i] () { apply(Target(i), true); }, Qt::QueuedConnection);
+
     markActions[0] = new QAction(QObject::tr("Highlight with a Frame"), gui);
     markActions[0]->setObjectName("partFrameAct");
     markActions[1] = new QAction(QObject::tr("Move Aside with an Arrow..."), gui);
@@ -413,4 +551,18 @@ void StepParts::addToMenu(QMenu *menu)
     }
     menu->setToolTipsVisible(true);
     menu->addSeparator();
+}
+
+void StepParts::addPageToMenu(QMenu *menu)
+{
+    createActions();
+    const QString tips[2] = {
+        QObject::tr("Move all parts and submodels of this page to the step before, and remove this page"),
+        QObject::tr("Move all parts and submodels of this page to the next step, and remove this page") };
+    for (int i = 0; i < 2; i++) {
+        const Change change = findChange(Target(i), true);
+        pageActions[i]->setEnabled(change.problem.isEmpty());
+        pageActions[i]->setStatusTip(change.problem.isEmpty() ? tips[i] : change.problem);
+        menu->addAction(pageActions[i]);
+    }
 }

@@ -35,6 +35,8 @@
 #include "submodelusage.h"
 #include "positionlock.h"
 #include "stepcamera.h"
+#include "maincolor.h"
+#include "stepparts.h"
 #include "ranges_element.h"
 #include "range.h"
 #include "range_element.h"
@@ -197,6 +199,11 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
   QAction *subModelColorAction       = lpub->getAct("subModelColorAction.1");
   commonMenus.addAction(subModelColorAction,menu,name);
+
+  MainColor::addToMenu(&menu);
+
+  if (fullContextMenu)
+      StepParts::addPageToMenu(&menu);
 
   QAction *sizeAndOrientationAction  = lpub->getAct("sizeAndOrientationAction.1");
   commonMenus.addAction(sizeAndOrientationAction,menu);

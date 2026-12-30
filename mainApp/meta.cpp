@@ -4224,6 +4224,7 @@ void SettingsMeta::init(BranchMeta *parent, QString name)
   cameraZFar    .init(this,"CAMERA_ZFAR");
   cameraAngles  .init(this,"CAMERA_ANGLES");
   isOrtho       .init(this,"CAMERA_ORTHOGRAPHIC");
+  viewSection   .init(this,"VIEW_SECTION",OkRc,"");
   cameraName    .init(this,"CAMERA_NAME");
   target        .init(this,"CAMERA_TARGET");
   position      .init(this,"CAMERA_POSITION");
@@ -6105,6 +6106,7 @@ void AssemMeta::init(BranchMeta *parent, QString name)
   cameraAngles.init(this,"CAMERA_ANGLES");
   cameraDistance.init(this,"CAMERA_DISTANCE");
   isOrtho.init(this,"CAMERA_ORTHOGRAPHIC");
+  viewSection.init(this,"VIEW_SECTION",OkRc,"");
   cameraName.init(this,"CAMERA_NAME");
   target.init(this,"CAMERA_TARGET");
   position.init(this,"CAMERA_POSITION");
@@ -7016,6 +7018,7 @@ void LPubMeta::init(BranchMeta *parent, QString name)
   submodelOutline          .init(this,"SUBMODEL_OUTLINE");
   partFrame                .init(this,"PART_FRAME");
   partOffset               .init(this,"PART_OFFSET");
+  mainColor                .init(this,"MAIN_COLOR");
   nostep                   .init(this,"NOSTEP", NoStepRc);
   fadeSteps                .init(this,"FADE_STEPS");
   highlightStep            .init(this,"HIGHLIGHT_STEP");

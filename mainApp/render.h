@@ -90,6 +90,8 @@ public:
                                       int exportMode = -1 /*EXPORT_NONE*/,
                                       int = 6 /*NumIniFiles*/);
   static bool            isSingleSubfile(const QStringList &partLines);
+  /* a submodel is the only part, and it has a color or a rotation. Its parts can not be used instead of it. */
+  static bool            isColoredSubfile(const QStringList &partLines);
   static int             createNativeModelFile(QStringList &rotatedParts,
                                      bool doFadeStep,
                                      bool doHighlightStep,

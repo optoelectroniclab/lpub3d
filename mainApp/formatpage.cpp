@@ -49,6 +49,7 @@
 #include "rotateiconitem.h"
 #include "positionlock.h"
 #include "submodelusage.h"
+#include "maincolor.h"
 #include "paths.h"
 #include "pagepointer.h"
 #include "lgraphicsscene.h"
@@ -636,7 +637,7 @@ int Gui::addGraphicsPageItems(
                 QFuture<void> future = QtConcurrent::run([&]() {
                     Gui::bomParts.clear();
                     Gui::bomPartGroups.clear();
-                    Gui::getBOMParts(current, QString());
+                    Gui::getBOMParts(current, MainColor::addLine());
                     Gui::getBOMOccurrence(current);
                 });
                 future.waitForFinished();

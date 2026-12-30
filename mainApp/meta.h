@@ -3087,6 +3087,7 @@ public:
   FloatMeta            cameraDistance;
   CameraAnglesMeta     cameraAngles;
   BoolMeta             isOrtho;
+  StringListMeta       viewSection;     // see viewsection.h
   FloatPairMeta        imageSize;
   StringMeta           cameraName;
   FloatMeta            cameraFoV;
@@ -3684,6 +3685,7 @@ public:
   FloatMeta            cameraZFar;
   CameraAnglesMeta     cameraAngles;
   BoolMeta             isOrtho;
+  StringListMeta       viewSection;     // see viewsection.h
   FloatPairMeta        imageSize;
   StringMeta           cameraName;
   Vector3Meta          target;
@@ -3916,6 +3918,7 @@ public:
   SubmodelOutlineMeta  submodelOutline;
   StringListMeta       partFrame;       // see partmarks.h
   StringListMeta       partOffset;
+  StringListMeta       mainColor;       // see maincolor.h
   NoStepMeta           nostep;
   FadeStepsMeta        fadeSteps;
   HighlightStepMeta    highlightStep;

@@ -35,6 +35,7 @@
 #include "pageoverview.h"
 #include "pagecount.h"
 #include "submodelusage.h"
+#include "maincolor.h"
 #include <QtWidgets>
 #include <QGraphicsItem>
 #include <QString>
@@ -2183,7 +2184,7 @@ int Gui::drawPage(
                             steps->groupStepMeta.LPub.subModel.instance.setValue(instances);
                             steps->subModel.margin = steps->groupStepMeta.LPub.subModel.margin;
                             steps->subModel.placement = steps->groupStepMeta.LPub.multiStep.subModel.placement;
-                            steps->subModel.setSubModel(opts.current.modelName,steps->groupStepMeta);
+                            steps->subModel.setSubModel(opts.current.modelName,steps->groupStepMeta,MainColor::codeOf(addLine));
 
                             if (!Gui::ContinuousPage())
                                 emit gui->messageSig(LOG_INFO_STATUS, tr("Add Submodel Preview for multi-step page %1").arg(opts.current.modelName));
@@ -2743,7 +2744,7 @@ int Gui::drawPage(
 
                                 steps->meta.LPub.subModel.instance.setValue(instances);
 
-                                step->subModel.setSubModel(opts.current.modelName,steps->meta);
+                                step->subModel.setSubModel(opts.current.modelName,steps->meta,MainColor::codeOf(addLine));
 
                                 step->subModel.displayInstanceCount = displayInstanceCount;
 
@@ -2923,7 +2924,7 @@ int Gui::drawPage(
                                                 emit gui->messageSig(LOG_INFO, tr("Set first step submodel display for %1...").arg(topOfStep.modelName));
 
                                                 steps->meta.LPub.subModel.instance.setValue(instances);
-                                                step->subModel.setSubModel(opts.current.modelName,steps->meta);
+                                                step->subModel.setSubModel(opts.current.modelName,steps->meta,MainColor::codeOf(addLine));
 
                                                 step->subModel.displayInstanceCount = displayInstanceCount;
 
@@ -3006,7 +3007,7 @@ int Gui::drawPage(
                                         steps->meta.LPub.subModel.showStepNum.setValue(stepNum);
                                         QFuture<int> future = QtConcurrent::run([&]() {
                                             step->subModel.viewerSubmodel = true;
-                                            step->subModel.setSubModel(topOfStep.modelName,steps->meta);
+                                            step->subModel.setSubModel(topOfStep.modelName,steps->meta,MainColor::codeOf(addLine));
                                             return step->subModel.sizeSubModel(&steps->meta,relativeType,true);
                                         });
                                         if (future.result()) {
@@ -4994,7 +4995,7 @@ bool Gui::generateBOMPartsFile(const QString &bomFileName) {
     QFuture<void> future = QtConcurrent::run([current]() {
         Gui::bomParts.clear();
         Gui::bomPartGroups.clear();
-        Gui::getBOMParts(current, QString());
+        Gui::getBOMParts(current, MainColor::addLine());
     });
     future.waitForFinished();
     if (! Gui::bomParts.size()) {
@@ -5094,7 +5095,7 @@ void Gui::countPages()
   if (Gui::maxPages < 1 + Gui::pa || Gui::buildModJumpForward) {
       Gui::setPageProcessRunning(PROC_COUNT_PAGE);
       Meta meta;
-      QString empty;
+      const QString addLine = MainColor::addLine();
       FindPageFlags fpFlags;
       PageSizeData emptyPageSize;
       QList<SubmodelStack> modelStack;
@@ -5144,9 +5145,9 @@ void Gui::countPages()
       lpub->ldrawFile.pageStructure.reset(lpub->ldrawFile.topLevelFile());
 
 #if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
-      QFuture<int> future = QtConcurrent::run(CountPageWorker::countPage, &meta, &lpub->ldrawFile, std::ref(opts), empty);
+      QFuture<int> future = QtConcurrent::run(CountPageWorker::countPage, &meta, &lpub->ldrawFile, std::ref(opts), addLine);
 #else
-      QFuture<int> future = QtConcurrent::run(CountPageWorker::countPage, &meta, &lpub->ldrawFile, opts, empty);
+      QFuture<int> future = QtConcurrent::run(CountPageWorker::countPage, &meta, &lpub->ldrawFile, opts, addLine);
 #endif
       future.waitForFinished();
 
@@ -5310,7 +5311,7 @@ void Gui::drawPage(DrawPageFlags &dpFlags)
     // reset buildModActionChange
     dpFlags.buildModActionChange = false;
 
-    QString addLine;
+    const QString addLine = MainColor::addLine();
     FindPageFlags fpFlags;
     QList<SubmodelStack> modelStack;
 

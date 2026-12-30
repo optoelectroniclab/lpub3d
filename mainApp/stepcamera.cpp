@@ -24,13 +24,14 @@
 #include "ranges.h"
 #include "ranges_element.h"
 #include "step.h"
+#include "viewsection.h"
 
 namespace
 {
 
 const char CameraProperty[] = "stepCamera";
 
-enum CameraAction { CopyAngles = 1, PasteAngles, DefaultProjection, Perspective, Orthographic, GroupProjection };
+enum CameraAction { CopyAngles = 1, PasteAngles, DefaultProjection, Perspective, Orthographic, GroupProjection, WholeAssembly };
 
 bool             copied = false;
 CameraAnglesData copiedAngles;
@@ -112,6 +113,33 @@ void setProjection(Step *step, bool individual, bool ortho)
         lpub->mi.appendMeta(top, projection.format(true/*local*/, false/*global*/));    // before the line of the submodel
     else
         lpub->mi.setMetaOfStep(top, bottomOfSettings(step), &projection);
+}
+
+/* a section of the assembly is set for this step */
+bool hasSection(Step *step)
+{
+    StringListMeta &section = step->csiStepMeta.viewSection;
+    const Where here = section.here(), top = topOfSettings(step), bottom = bottomOfSettings(step);
+    return section.pushed && here.modelName == top.modelName &&
+           here.lineNumber >= top.lineNumber && here.lineNumber <= bottom.lineNumber;
+}
+
+/* set or remove the section of a step */
+void setSection(Step *step, const QStringList &values)
+{
+    const bool exists = hasSection(step);
+    StringListMeta section = step->csiStepMeta.viewSection;
+    if (values.isEmpty()) {
+        if (exists)
+            lpub->mi.deleteMeta(section.here());
+        return;
+    }
+    section.setValue(values, true/*nodelim*/);
+    const Where top = topOfSettings(step);
+    if (isInset(step) && !exists)
+        lpub->mi.appendMeta(top, section.format(true/*local*/, false/*global*/).trimmed());    // before the line of the submodel
+    else
+        lpub->mi.setMetaOfStep(top, bottomOfSettings(step), &section);
 }
 
 /* the settings of a step in a step group, these are not the settings of a single step */
@@ -203,6 +231,14 @@ void StepCamera::addNextSteps(Step *lastStep, const Where &topOfSteps, const Whe
     const QStringList newLines = groupStepLines(lastStep);
     const bool group = lpub->page.relativeType == StepGroupType;
 
+    // only the step that is already on the page keeps its section
+    QStringList sectionLine;
+    if (!group && ViewSection(lastStep->csiStepMeta.viewSection.value()).isValid()) {
+        StringListMeta section = lpub->page.meta.LPub.multiStep.csi.viewSection;
+        section.setValue(lastStep->csiStepMeta.viewSection.value(), true/*nodelim*/);
+        sectionLine << section.format(true/*local*/, false/*global*/).trimmed();
+    }
+
     gui->beginMacro("AddNextSteps");
     // from bottom to top, so the lines above keep their numbers
     for (const QPair<int,int> &range : ranges)
@@ -210,7 +246,7 @@ void StepCamera::addNextSteps(Step *lastStep, const Where &topOfSteps, const Whe
     Where bottom = bottomOfSteps;
     if (!group)
         bottom.lineNumber += setGroupStepLines(modelName, lastStep->topOfStep().lineNumber,
-                                               lastStep->bottomOfStep().lineNumber, newLines);
+                                               lastStep->bottomOfStep().lineNumber, newLines + sectionLine);
     static const QRegularExpression groupEnd("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+END\\b");
     for (int i = 0; i < ranges.size(); i++) {
         lpub->mi.addNextMultiStep(topOfSteps, bottom);
@@ -296,6 +332,37 @@ void StepCamera::setGroupStep(Step *step, const CameraAnglesData &data)
     gui->endMacro();
 }
 
+void StepCamera::setView(CsiItem *item, const CameraAnglesData *angles, const QStringList *section)
+{
+    Step *step = item->step;
+    const bool group = groupSteps().contains(step);
+    const Scope scope = angles && group ? askScope(step, *angles) : OnlyThisStep;
+    if (scope == Cancelled)
+        return;
+
+    gui->beginMacro("AssemblyView");
+    if (scope == AllSteps)
+        setStepsAfter(step, *angles);
+
+    // a line that is added or removed moves the lines below: first the one that is further down
+    const bool sectionFirst = section && hasSection(step) &&
+                              step->csiStepMeta.viewSection.here().lineNumber > step->csiStepMeta.cameraAngles.here().lineNumber;
+    if (sectionFirst)
+        setSection(step, *section);
+    if (angles && !sameAngles(step->csiStepMeta.cameraAngles.value(), *angles)) {
+        if (group)
+            setStep(step, *angles);
+        else
+            item->storeCameraAngles(withAngles(step, *angles));
+    }
+    if (section && !sectionFirst)
+        setSection(step, *section);
+
+    if (scope == AllSteps)
+        setStepsBefore(step, *angles);
+    gui->endMacro();
+}
+
 void StepCamera::addToMenu(QMenu &menu, CsiItem *item)
 {
     if (!item->step)
@@ -328,6 +395,12 @@ void StepCamera::addToMenu(QMenu &menu, CsiItem *item)
     add(names[0], Perspective, individual && !ortho, QObject::tr("Show this step in perspective: distant parts are smaller"));
     add(names[1], Orthographic, individual && ortho, QObject::tr("Show this step without perspective: parallel edges stay parallel"));
 
+    if (hasSection(step)) {
+        QAction *whole = menu.addAction(QIcon(":/resources/scale.png"), QObject::tr("Show Whole Assembly"));
+        whole->setStatusTip(QObject::tr("This image shows only a section of the assembly, show the complete assembly again"));
+        whole->setProperty(CameraProperty, int(WholeAssembly));
+    }
+
     const QList<Step *> steps = groupSteps();
     bool different = false;
     for (Step *other : steps)
@@ -349,6 +422,9 @@ bool StepCamera::trigger(QAction *action, CsiItem *item)
     if (type == CopyAngles) {
         copiedAngles = step->csiStepMeta.cameraAngles.value();
         copied = true;
+    } else if (type == WholeAssembly) {
+        const QStringList none;
+        setView(item, nullptr, &none);
     } else if (type == GroupProjection) {
         const bool individual = hasProjection(step), ortho = isOrtho(step->csiStepMeta.isOrtho);
         const QList<Step *> steps = groupSteps();

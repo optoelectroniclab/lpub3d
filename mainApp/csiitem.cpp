@@ -26,6 +26,7 @@
  *
  ***************************************************************************/
 #include <QMenu>
+#include <QPointer>
 #include <QAction>
 #include <QGraphicsRectItem>
 #include <QGraphicsSceneContextMenuEvent>
@@ -36,6 +37,7 @@
 #include "ranges_element.h"
 #include "callout.h"
 #include "csiitem.h"
+#include "viewsection.h"
 #include "csiannotation.h"
 #include "dependencies.h"
 #include "metaitem.h"
@@ -104,6 +106,10 @@ CsiItem::CsiItem(
     setAcceptHoverEvents(true);
     setData(ObjectId, AssemObj);
     setZValue(ASSEM_ZVALUE_DEFAULT);
+
+    // a section can have large empty areas, but it can be selected everywhere
+    if (ViewSection(step->csiStepMeta.viewSection.value()).isValid())
+        setShapeMode(QGraphicsPixmapItem::BoundingRectShape);
 }
 
 void CsiItem::loadTheViewer(bool override, bool zoomExtents)
@@ -329,10 +335,12 @@ void CsiItem::previewCsi(bool useDockable) {
  * On-page 3D view of an assembly (double-click on the assembly image).
  *
  * An lcPreview is shown as a child widget of the page view, exactly over the
- * assembly image. Left drag rotates, right drag pans, the wheel zooms.
+ * assembly image. Left drag rotates, middle or right drag pans, the wheel zooms.
  * A click outside the 3D view (or Enter) stores the camera latitude/longitude
  * as LOCAL 'ASSEM CAMERA_ANGLES' meta of the step, Esc discards the rotation.
- * The object does not reference the CsiItem: the page is redrawn when the
+ * If the assembly is not completely visible, because it was zoomed or panned,
+ * the visible section is stored too (see viewsection.h).
+ * The CsiItem can be deleted before this object: the page is redrawn when the
  * meta is written, which deletes all page items.
  */
 class CsiRotateView : public QObject
@@ -340,7 +348,8 @@ class CsiRotateView : public QObject
 public:
     static CsiRotateView *active;
 
-    CsiRotateView(QGraphicsView    *view,
+    CsiRotateView(CsiItem          *item,
+                  QGraphicsView    *view,
                   lcViewWidget     *widget,
                   lcPreview        *preview,
                   const Where      &topOfStep,
@@ -348,6 +357,7 @@ public:
                   const CameraAnglesMeta &cameraAngles,
                   bool              assembledImage)
         : QObject(view),
+          mItem(item),
           mView(view),
           mWidget(widget),
           mPreview(preview),
@@ -359,6 +369,8 @@ public:
         active = this;
         float distance;
         mPreview->GetCamera()->GetAngles(mStartLatitude, mStartLongitude, distance);
+        mHadSection   = ViewSection(item->step->csiStepMeta.viewSection.value()).isValid();
+        mStartSection = section();
         // install after the double-click that opened this view has been delivered
         QTimer::singleShot(0, this, [this] { qApp->installEventFilter(this); });
         // the 3D view does not follow scrolling: confirm when the page view scrolls
@@ -402,8 +414,17 @@ protected:
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonDblClick:
         case QEvent::Wheel:
-            if (!inside)
+            if (!inside) {
                 finishLater(true);  // let the event through
+            } else if (event->type() == QEvent::Wheel) {
+                zoom(static_cast<QWheelEvent *>(event)->angleDelta().y() / 120.0);
+                event->accept();
+                return true;
+            }
+            break;
+        case QEvent::MouseMove:
+            if (inside && (static_cast<QMouseEvent *>(event)->buttons() & (Qt::MiddleButton | Qt::RightButton)))
+                setMoved();
             break;
         case QEvent::MouseButtonRelease:
             // the rotation can be saved, it is stored before
@@ -429,6 +450,38 @@ protected:
     }
 
 private:
+    /* the view was zoomed or panned */
+    void setMoved()
+    {
+        mMoved = true;
+        if (Preferences::preferredRenderer == RENDERER_NATIVE)
+            lpub->getAct("saveAct.1")->setEnabled(true);
+    }
+
+    /*
+     * Zoom like a magnifier: the camera stays where it is, so it does not get into the assembly
+     * and the perspective does not change
+     */
+    void zoom(double steps)
+    {
+        if (steps == 0.0)
+            return;
+        lcCamera *camera = mPreview->GetCamera();
+        camera->m_fovy = float(qBound(0.2, double(camera->m_fovy) * std::pow(0.88, steps), 120.0));
+        mPreview->Redraw();
+        setMoved();
+    }
+
+    /* the section of the assembly that is visible now */
+    ViewSection section() const
+    {
+        if (!mItem || Preferences::preferredRenderer != RENDERER_NATIVE)
+            return ViewSection();
+        const float dpi = resolutionType() == DPI ? resolution() : resolution() * 2.54f;
+        return ViewSection::ofCamera(mPreview->GetCamera(), mWidget->size(), mItem->step->csiPixmap.size(),
+                                     mItem->step->csiStepMeta.modelScale.value(), dpi);
+    }
+
     bool isRotated() const
     {
         float latitude = 0.0f, longitude = 0.0f, distance;
@@ -460,6 +513,20 @@ public:
         mPreview->GetCamera()->GetAngles(latitude, longitude, distance);
         const bool changed = isRotated();
 
+        // keep the visible section, but only if the assembly is not completely visible
+        bool sectionChanged = false;
+        QStringList sectionValues;
+        if (accept && (mMoved || mHadSection)) {
+            const ViewSection visible = section();
+            if (visible.isValid() && !visible.isSame(mStartSection)) {
+                mPreview->GetCamera()->m_fovy = ViewSection::defaultFieldOfView();
+                mPreview->ZoomExtents();
+                if (!visible.contains(section(), mPreview->GetCamera()))
+                    sectionValues = visible.values();
+                sectionChanged = mHadSection || !sectionValues.isEmpty();
+            }
+        }
+
         // the widget owns the preview
         mWidget->hide();
         mWidget->deleteLater();
@@ -468,14 +535,16 @@ public:
         if (active == this)
             active = nullptr;
 
-        if (accept && changed) {
+        if (accept && (changed || sectionChanged)) {
             CameraAnglesData data = mCameraAngles.value();
             data.cameraView      = CameraViews::Default; // plain '<latitude> <longitude>'
             data.customViewpoint = false;
             data.angles[0]       = float(qRound(latitude));
             data.angles[1]       = float(qRound(longitude));
             mCameraAngles.setValue(data);
-            if (Step *step = StepCamera::groupStep(mTopOfStep))
+            if (mItem)
+                StepCamera::setView(mItem, changed ? &data : nullptr, sectionChanged ? &sectionValues : nullptr);
+            else if (Step *step = StepCamera::groupStep(mTopOfStep))
                 StepCamera::setGroupStep(step, data);
             else
                 store(mTopOfStep, mBottomOfStep, mCameraAngles, mAssembledImage);
@@ -485,6 +554,7 @@ public:
     }
 
 private:
+    QPointer<CsiItem> mItem;
     QGraphicsView    *mView;
     lcViewWidget     *mWidget;
     lcPreview        *mPreview;
@@ -494,6 +564,9 @@ private:
     bool              mAssembledImage;
     float             mStartLatitude  = 0.0f;
     float             mStartLongitude = 0.0f;
+    ViewSection       mStartSection;
+    bool              mHadSection     = false;
+    bool              mMoved          = false;
     bool              mFinishing      = false;
     bool              mAccept         = true;
 };
@@ -584,8 +657,9 @@ void CsiItem::startRotateView()
 
     widget->setGeometry(rect);
     widget->setFocusPolicy(Qt::StrongFocus);
-    widget->setToolTip(tr("Rotate: left mouse button, pan: right mouse button, zoom: wheel\n"
-                          "Click outside or press Enter to keep the orientation, Esc to cancel"));
+    widget->setToolTip(tr("Rotate: left mouse button, pan: middle or right mouse button, zoom: wheel\n"
+                          "Click outside or press Enter to keep the view, Esc to cancel.\n"
+                          "The page shows only what is visible here"));
     const qreal dpr = widget->devicePixelRatioF();
     preview->SetSize(int(rect.width() * dpr), int(rect.height() * dpr));
 
@@ -603,9 +677,12 @@ void CsiItem::startRotateView()
     }
     preview->SetProjection(StepCamera::isOrtho(step->csiStepMeta.isOrtho));
     preview->ZoomExtents();
+    const ViewSection section(step->csiStepMeta.viewSection.value());
+    if (section.isValid() && Preferences::preferredRenderer == RENDERER_NATIVE)
+        section.applyTo(preview->GetCamera(), rect.size());
 
     const bool assembledImage = isAssembledImage();
-    new CsiRotateView(view, widget, preview,
+    new CsiRotateView(this, view, widget, preview,
                       assembledImage ? step->callout()->topOfCallout()    : step->topOfStep(),
                       assembledImage ? step->callout()->bottomOfCallout() : step->bottomOfStep(),
                       cameraAngles, assembledImage);

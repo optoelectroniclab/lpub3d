@@ -127,7 +127,6 @@ class Preferences
     static void setShowSaveOnRedrawPreference(bool);
     static void setShowSaveOnUpdatePreference(bool);
     static void setSuppressFPrintPreference(bool);
-    static void setCyclePageDisplay(bool);
 
     static void setCustomSceneBackgroundColorPreference(bool = true);
     static void setCustomSceneGridColorPreference(bool = true);
@@ -145,8 +144,6 @@ class Preferences
     static void setBlenderImportModule(QString);
     static void setBlenderAddonVersionCheck(bool = true);
 
-    static void setEditorCyclePagesOnUpdate(bool);
-    static void setEditorCyclePagesOnUpdateDialog(bool);
 
     static void setInitFadeSteps();
     static void setInitHighlightStep();
@@ -357,7 +354,6 @@ class Preferences
     static bool    blenderIs28OrLater;
     static bool    buildModEnabled;
     static bool    finalModelEnabled;
-    static bool    cycleEachPage;
 
     static bool    pdfPageImage;
     static bool    ignoreMixedPageSizesMsg;
@@ -428,8 +424,6 @@ class Preferences
     static bool    editorHighlightLines;
     static bool    editorLoadSelectionStep;
     static bool    editorPreviewOnDoubleClick;
-    static bool    editorCyclePagesOnUpdate;
-    static bool    editorCyclePagesOnUpdateDialog;
     static bool    editorTabLock;
 
 #ifdef Q_OS_MACOS

@@ -3019,8 +3019,6 @@ void EditWindow::preferences()
     // modelFileEdit() only
     bool editorPreviewOnDoubleClick = Preferences::editorPreviewOnDoubleClick;
 
-    bool editorCyclePagesOnUpdateDialog = Preferences::editorCyclePagesOnUpdateDialog && !Preferences::buildModEnabled;
-
     auto showMessage = [&windowTitle] (const QString change) {
         QMessageBoxResizable box;
         box.setWindowIcon(QIcon());
@@ -3087,36 +3085,6 @@ void EditWindow::preferences()
     editorLinesPerPageSpin->setValue(editorLinesPerPage);
     editorLinesPerPageSpin->setToolTip(tr("Set lines per page between %1 and %2 to optimize scrolling.").arg(EDITOR_MIN_LINES_DEFAULT).arg(EDITOR_MAX_LINES_DEFAULT));
     editorBufferedPagingSubform->addRow(editorLinesPerPageLabel, editorLinesPerPageSpin);
-
-    // options - cycle pages on update dialog
-    QGroupBox *editorCyclePagesOnUpdateDialogGrpBox = new QGroupBox(tr("Cycle Pages Dialog"));
-    form->addWidget(editorCyclePagesOnUpdateDialogGrpBox);
-    QFormLayout *editorCyclePagesOnUpdateDialogSubform = new QFormLayout(editorCyclePagesOnUpdateDialogGrpBox);
-
-    QCheckBox *editorCyclePagesOnUpdateDialogChkBox = nullptr;
-    QString const tooltip = Preferences::buildModEnabled
-            ? tr("Cycle pages is always on when Build Modifications is enabled.")
-            : tr("Check to display the Cycle Pages dialog on page Update.");
-    editorCyclePagesOnUpdateDialogChkBox = new QCheckBox(tr("Show Cycle Pages Dialog On Update "), dialog);
-    editorCyclePagesOnUpdateDialogChkBox->setToolTip(tooltip);
-    editorCyclePagesOnUpdateDialogChkBox->setEnabled(!Preferences::buildModEnabled);
-    editorCyclePagesOnUpdateDialogChkBox->setChecked(editorCyclePagesOnUpdateDialog);
-    editorCyclePagesOnUpdateDialogSubform->addRow(editorCyclePagesOnUpdateDialogChkBox);
-#if QT_VERSION >= QT_VERSION_CHECK(6,9,0)
-    QObject::connect(editorCyclePagesOnUpdateDialogChkBox, &QCheckBox::checkStateChanged, [](int state) {
-#else
-    QObject::connect(editorCyclePagesOnUpdateDialogChkBox, &QCheckBox::stateChanged, [](int state) {
-#endif
-        if (static_cast<Qt::CheckState>(state) == Qt::CheckState::Unchecked) {
-            QString const message = Preferences::editorCyclePagesOnUpdate
-                    ? tr("Keep cycle pages as the default action ?")
-                    : tr("Set cycle pages as the default action ?");
-            Preferences::setEditorCyclePagesOnUpdate(
-                        QMessageBox::question(nullptr,
-                                              tr("Cycle Pages"), message,
-                                              QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) == QMessageBox::Yes);
-        }
-    });
 
     // options - selected lines
     QCheckBox *editorHighlightLinesBox = nullptr;
@@ -3192,12 +3160,6 @@ void EditWindow::preferences()
         if (editorLinesPerPage != Preferences::editorLinesPerPage) {
             Settings.setValue(QString("%1/%2").arg(SETTINGS,"EditorLinesPerPage"),Preferences::editorLinesPerPage);
             emit lpub->messageSig(LOG_INFO,tr("Buffered lines par page changed from %1 to %2").arg(editorLinesPerPage).arg(Preferences::editorLinesPerPage));
-        }
-
-        if (editorCyclePagesOnUpdateDialog != editorCyclePagesOnUpdateDialogChkBox->isChecked()) {
-            editorCyclePagesOnUpdateDialog = editorCyclePagesOnUpdateDialogChkBox->isChecked();
-            Preferences::setEditorCyclePagesOnUpdateDialog(editorCyclePagesOnUpdateDialog);
-            emit lpub->messageSig(LOG_INFO,tr("Show Cycle Pages On Update dialog changed is %1").arg(editorCyclePagesOnUpdateDialog ? "On" : "Off"));
         }
 
         if (! modelFileEdit()) {

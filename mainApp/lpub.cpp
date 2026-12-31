@@ -450,7 +450,7 @@ void Gui::displayPage()
   }
 }
 
-void Gui::cyclePageDisplay(const int inputPageNum, bool silent/*true*/, bool fileReload/*false*/, bool isEditor, bool cyclePages)
+void Gui::cyclePageDisplay(const int inputPageNum, bool fileReload/*false*/, bool cyclePages/*false*/)
 {
   CsiItem::finishRotateView();
   int goToPageNum = inputPageNum;
@@ -468,12 +468,8 @@ void Gui::cyclePageDisplay(const int inputPageNum, bool silent/*true*/, bool fil
   }
 
   PageDirection move = PAGE_NO_DIRECTION;
-  bool saveCycleEachPage = Preferences::cycleEachPage;
-  // these need all pages from the first one
-  bool fromFirstPage  = (fileReload || cyclePages || Preferences::buildModEnabled);
-  // the preference is for navigating forward by more than one page, not for showing the page again after a change
-  bool jumpForward    = goToPageNum - Gui::displayPageNum > 1;
-  bool cycleEachPage  = (fromFirstPage || (saveCycleEachPage && (jumpForward || !silent)));
+  // Every page can be shown directly. Only build modifications need all pages from the first one.
+  bool cycleEachPage  = cyclePages || Preferences::buildModEnabled;
   bool atStartOfPages = (Gui::displayPageNum == 1 + Gui::pa && goToPageNum == 1 + Gui::pa);
 
   auto setDirection = [&] (PageDirection &move)
@@ -508,66 +504,23 @@ void Gui::cyclePageDisplay(const int inputPageNum, bool silent/*true*/, bool fil
     Gui::pageProcessRunning = savedProc;
   };
 
-  if (!silent || fileReload) {
-    // if CycleDialog or Preference::cycleEachPage or fileReload, cycleEachPage is true, else false
-    bool showCycleDialog = true;
-    if (isEditor) {
-      // editor preferences overrides Preference::cycleEachPage
-      showCycleDialog = Preferences::editorCyclePagesOnUpdateDialog && !Preferences::buildModEnabled;
-      if (!showCycleDialog)
-        cycleEachPage = Preferences::editorCyclePagesOnUpdate;
-    }
-
-    if (showCycleDialog && !atStartOfPages && !cycleEachPage) {
-      const QString directionName[] = {
-        tr("Update"),        // move =  0
-        tr("Next"),          // move =  1
-        tr("Jump Forward"),  // move >  1
-        tr("Previous"),      // move = -1
-        tr("Jump Backward")  // move < -1
-      };
-
-      // On page update, (move = 0), subtract first page from displayPageNum.
-      int movement = setDirection(move);
-      int pages = movement ? qAbs(movement) : Gui::displayPageNum - (1 + Gui::pa);
-      if (pages > 1) {
-        const QString message = tr("Cycle each of the %1 pages for the model file %2 ?")
-                                   .arg(pages)
-                                   .arg(directionName[move].toLower());
-
-        CyclePageDlgType result = CycleDialog::getCycle(tr("%1 Page %2")
-                                                           .arg(VER_PRODUCTNAME_STR, directionName[move]), message, isEditor, nullptr);
-        if (result == CycleYes)
-          cycleEachPage = true;
-        else if (result == CycleNo)
-          cycleEachPage = false;
-        else {
-          editWindow->setUpdateEnabled(true);
-          return;
-        }
-      }
-    }
-
-    if (fileReload)
-      fileReload = !Preferences::buildModEnabled;
-  }
-
-  QElapsedTimer t;
-  t.start();
+  if (fileReload)
+    fileReload = !Preferences::buildModEnabled;
 
   if (fileReload) {
     QString const saveCyclePageLineEdit = setPageLineEdit->text();
     if (!gui->openFile(Gui::curFile)) {
-      Preferences::setCyclePageDisplay(saveCycleEachPage);
       Gui::pageProcessRunning = PROC_NONE;
       return;
     }
     gui->setPageLineEdit->setText(saveCyclePageLineEdit);
+    // the file may have fewer pages than before
+    gui->countPages();
+    goToPageNum = qMin(goToPageNum, Gui::maxPages);
   }
 
   if (cycleEachPage && !atStartOfPages) {
-    if (fromFirstPage || !jumpForward)
-      Gui::displayPageNum = 1 + Gui::pa;
+    Gui::displayPageNum = 1 + Gui::pa;
     if (move == PAGE_NO_DIRECTION)
       setDirection(move);
     if (move > PAGE_NEXT) {
@@ -584,8 +537,6 @@ void Gui::cyclePageDisplay(const int inputPageNum, bool silent/*true*/, bool fil
     Gui::displayPage();
   }
 
-  Preferences::setCyclePageDisplay(saveCycleEachPage);
-
   if (Preferences::modeGUI && ! Gui::exporting() && ! Gui::abortProcess()) {
     gui->enableEditActions();
     if (!Gui::ContinuousPage())
@@ -594,20 +545,6 @@ void Gui::cyclePageDisplay(const int inputPageNum, bool silent/*true*/, bool fil
   }
 
   Gui::pageProcessRunning = PROC_NONE;
-}
-
-void Gui::cycleEachPage()
-{
-    bool cycleEachPageCompare  = Preferences::cycleEachPage;
-    Preferences::cycleEachPage = gui->getAct("cycleEachPageAct.1")->isChecked();
-    bool cycleEachPageChanged  = Preferences::cycleEachPage  != cycleEachPageCompare;
-
-    if (cycleEachPageChanged) {
-        QSettings Settings;
-        QString const cycleEachPageKey("CycleEachPage");
-        Settings.setValue(QString("%1/%2").arg(SETTINGS,cycleEachPageKey), Preferences::cycleEachPage);
-        emit gui->messageSig(LOG_INFO,tr("Cycle each page step(s) when navigating forward by more than one page is %1").arg(Preferences::cycleEachPage? "ON" : "OFF"));
-    }
 }
 
 void Gui::enableNavigationActions(bool enable)
@@ -659,7 +596,7 @@ void Gui::nextPage()
       if (inputPageNum <= Gui::maxPages) {
         if (!gui->saveBuildModification())
           return;
-        gui->cyclePageDisplay(inputPageNum, !Preferences::buildModEnabled);
+        gui->cyclePageDisplay(inputPageNum);
         return;
       } else {
         gui->statusBarMsg("Page number entered is higher than total pages");
@@ -1331,7 +1268,7 @@ void Gui::lastPage()
     gui->countPages();
     if (!saveBuildModification())
       return;
-    gui->cyclePageDisplay(Gui::maxPages, !Preferences::buildModEnabled);
+    gui->cyclePageDisplay(Gui::maxPages);
   }
 }
 
@@ -1350,7 +1287,7 @@ void Gui::setPage()
       if (inputPageNum <= Gui::maxPages && inputPageNum != Gui::displayPageNum) {
         if (!gui->saveBuildModification())
           return;
-        gui->cyclePageDisplay(inputPageNum, !Preferences::buildModEnabled);
+        gui->cyclePageDisplay(inputPageNum);
         return;
       } else {
         gui->statusBarMsg("Page number entered is higher than total pages");
@@ -1368,7 +1305,7 @@ void Gui::setGoToPage(int index)
   if (goToPageNum <= Gui::maxPages && goToPageNum != displayPageNum) {
     if (!gui->saveBuildModification())
       return;
-    gui->cyclePageDisplay(goToPageNum, !Preferences::buildModEnabled);
+    gui->cyclePageDisplay(goToPageNum);
   }
 
   QString string = QString("%1 of %2") .arg(Gui::displayPageNum) .arg(Gui::maxPages);
@@ -1791,7 +1728,7 @@ void Gui::mpdComboChanged(int index)
         if (!gui->saveBuildModification())
           return;
         emit gui->messageSig(LOG_INFO, tr( "Select subModel: %1 @ Page: %2").arg(newSubFile).arg(modelPageNum));
-        gui->cyclePageDisplay(modelPageNum, cycleSilent);
+        gui->cyclePageDisplay(modelPageNum);
       } else {
         callDisplayFile = true;
       }
@@ -1876,7 +1813,7 @@ void Gui::reloadCurrentPage(bool prompt) {
     timer.start();
 
     // Gui::displayPage();
-    gui->cyclePageDisplay(Gui::displayPageNum, false/*silent*/, false/*fileReload*/,isEditor);
+    gui->cyclePageDisplay(Gui::displayPageNum);
 
     emit gui->messageSig(LOG_STATUS, tr("Page %1 reloaded. %2").arg(Gui::displayPageNum).arg(Gui::elapsedTime(timer.elapsed())));
 
@@ -1903,7 +1840,7 @@ void Gui::reloadCurrentModelFile() { // EditModeWindow Update
     timer.start();
 
     //reload current model
-    gui->cyclePageDisplay(Gui::displayPageNum, true/*silent*/, true/*FILE_RELOAD*/);
+    gui->cyclePageDisplay(Gui::displayPageNum, true/*FILE_RELOAD*/);
 
     emit gui->messageSig(LOG_STATUS, tr("Model file reloaded (%1 parts). %2")
                                    .arg(lpub->ldrawFile.getPartCount())
@@ -2001,7 +1938,7 @@ void Gui::clearAndRedrawModelFile() { //EditModeWindow Redraw
     gui->clearAllCaches();
 
     //reload current model
-    gui->cyclePageDisplay(Gui::displayPageNum, true/*silent*/, true/*FILE_RELOAD*/);
+    gui->cyclePageDisplay(Gui::displayPageNum, true/*FILE_RELOAD*/);
 
     emit gui->messageSig(LOG_INFO_STATUS, tr("All caches reset and model file reloaded (%1 models, %2 parts). %3")
                                         .arg(lpub->ldrawFile.getSubModels().size())
@@ -2026,7 +1963,7 @@ void Gui::clearAndReloadModelFile(bool fileReload, bool savePrompt, bool keepWor
     if (!keepWork)
         gui->clearAllCaches();
 
-    gui->cyclePageDisplay(Gui::displayPageNum, !savePrompt/*silent*/, fileReload);
+    gui->cyclePageDisplay(Gui::displayPageNum, fileReload);
 }
 
 void Gui::clearAllCaches()
@@ -2114,10 +2051,7 @@ void Gui::clearCustomPartCache(bool silent)
   if (Preferences::enableHighlightStep)
       gui->processHighlightColourParts(overwrite, setup);  // (re)generate and archive highlight parts based on the loaded model file
   if (!Gui::getCurFile().isEmpty() && Preferences::modeGUI) {
-      bool cycleEachPage = Preferences::cycleEachPage;
-      if (!cycleEachPage && Gui::displayPageNum > 1)
-        cycleEachPage = LocalDialog::getLocal(VER_PRODUCTNAME_STR, tr("Cycle each page on model file reload ?"),nullptr);
-      gui->cyclePageDisplay(Gui::displayPageNum, PageDirection(cycleEachPage));
+      gui->cyclePageDisplay(Gui::displayPageNum);
   }
 }
 
@@ -3972,7 +3906,7 @@ void Gui::reloadModelFileAfterColorFileGen() {
                 gui->clearTempCache();
 
                 //reload current model file
-                gui->cyclePageDisplay(Gui::displayPageNum, true/*silent*/, true/*FILE_RELOAD*/);
+                gui->cyclePageDisplay(Gui::displayPageNum, true/*FILE_RELOAD*/);
 
                 emit gui->messageSig(LOG_STATUS, QString("All caches reset and model file reloaded (%1 models, %2 parts). %3")
                                                     .arg(lpub->ldrawFile.getSubModels().size())
@@ -4483,7 +4417,7 @@ void Gui::loadLDSearchDirParts(bool Process, bool OnDemand, bool Update, bool fi
       }
 
       //reload current model file
-      gui->cyclePageDisplay(Gui::displayPageNum, true/*silent*/, fileReload, false/*isEditor*/, cyclePages);
+      gui->cyclePageDisplay(Gui::displayPageNum, fileReload, cyclePages);
 
       if (fileReload)
           emit gui->messageSig(LOG_INFO_STATUS, QString("%1 File %2 reloaded. %3")
@@ -5370,15 +5304,6 @@ void Gui::createActions()
     addBomAct->setEnabled(false);
     lpub->actions.insert(addBomAct->objectName(), Action(QStringLiteral("Edit.Add Bill Of Materials"), addBomAct));
     connect(addBomAct, SIGNAL(triggered()), gui, SLOT(addBom()));
-
-    QAction *cycleEachPageAct = new QAction(QIcon(":/resources/cycleeachpage.png"),tr("Cycle Each Page"), gui);
-    cycleEachPageAct->setObjectName("cycleEachPageAct.1");
-    cycleEachPageAct->setStatusTip(tr("Cycle each page step(s) when navigating forward by more than one page - click to enable"));
-    cycleEachPageAct->setShortcut(QStringLiteral("Ctrl+Alt+C"));
-    cycleEachPageAct->setCheckable(true);
-    cycleEachPageAct->setChecked(Preferences::cycleEachPage);
-    lpub->actions.insert(cycleEachPageAct->objectName(), Action(QStringLiteral("Edit.Cycle Each Page"), cycleEachPageAct));
-    connect(cycleEachPageAct, SIGNAL(triggered()), gui, SLOT(cycleEachPage()));
 
     QAction *removeLPubFormatBomAct = new QAction(QIcon(":/resources/removelpubformatbom.png"),tr("Unformat Bill of Materials"),gui);
     removeLPubFormatBomAct->setObjectName("removeLPubFormatBomAct.1");
@@ -7094,11 +7019,8 @@ void Gui::createMenus()
     editMenu->addAction(gui->getAct("insertRotateIconAct.1"));
     editMenu->addAction(gui->getAct("addTextAct.1"));
     editMenu->addAction(gui->getAct("addBomAct.1"));
-    editMenu->addAction(gui->getAct("cycleEachPageAct.1"));
+    editMenu->addMenu(removeLPubFormatMenu);
     editMenu->addSeparator();
-
-    editMenu->insertMenu(gui->getAct("cycleEachPageAct.1"), removeLPubFormatMenu);
-    editMenu->insertSeparator(gui->getAct("cycleEachPageAct.1"));
 
     gui->viewMenu = menuBar()->addMenu(tr("&View"));
     gui->viewMenu->setObjectName("viewMenu");
@@ -8135,7 +8057,7 @@ void LDrawSearchDirDialog::getLDrawSearchDirDialog()
 
   QString const cyclePagesKey = QLatin1String("SearchDirectroyCyclePages");
   bool pagesLoaded = fileLoaded && Gui::displayPageNum > (1 + Gui::pa);
-  bool cyclePages = pagesLoaded && (Preferences::cycleEachPage || Preferences::buildModEnabled);
+  bool cyclePages = pagesLoaded && Preferences::buildModEnabled;
   if (pagesLoaded)
       if (Settings.contains(QString("%1/%2").arg(SETTINGS,cyclePagesKey)))
           cyclePages = Settings.value(QString("%1/%2").arg(SETTINGS,cyclePagesKey)).toBool();

@@ -225,32 +225,6 @@ public:
                 QWidget *parent);
 };
 
-class CycleDialog : public QDialog
-{
-
-  Q_OBJECT
-
-public:
-  CycleDialog(
-              QString  title,
-              QString  question,
-              bool isEditor,
-              QWidget *parent);
- ~CycleDialog();
-  static CyclePageDlgType getCycle(
-                QString  title,
-                QString  question,
-                bool isEditor,
-                QWidget *parent);
-private slots:
-  void buttonClicked(QAbstractButton *button);
-
-private:
-  QDialogButtonBox *buttonBox;
-  CyclePageDlgType cycleResult;
-  bool rememberEditorCycleChoice;
-};
-
 class OptionDialog : public QDialog
 {
 

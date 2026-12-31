@@ -451,8 +451,6 @@ bool    Preferences::finalModelEnabled          = true;
 bool    Preferences::editorHighlightLines       = false;
 bool    Preferences::editorLoadSelectionStep    = true;
 bool    Preferences::editorPreviewOnDoubleClick = true;
-bool    Preferences::editorCyclePagesOnUpdate   = true;
-bool    Preferences::editorCyclePagesOnUpdateDialog = true;
 bool    Preferences::editorTabLock              = false;
 bool    Preferences::inlineNativeContent        = true;
 bool    Preferences::useSystemTheme             = true;
@@ -492,7 +490,6 @@ bool    Preferences::searchUnofficialTextures   = true;
 bool    Preferences::searchProjectPath          = true;
 bool    Preferences::searchLDrawSearchDirs      = true;
 
-bool    Preferences::cycleEachPage              = false;
 
 bool    Preferences::usingNPP                   = false;
 bool    Preferences::pdfPageImage               = false;
@@ -3745,22 +3742,6 @@ void Preferences::editorPreferences()
         editorHighlightLines = Settings.value(QString("%1/%2").arg(SETTINGS,"EditorHighlightLines")).toBool();
     }
 
-    // Remember cycle pages on update dialog choice - Yes=true, No=false
-    if ( ! Settings.contains(QString("%1/%2").arg(SETTINGS,"EditorCyclePagesOnUpdate"))) {
-        QVariant uValue(editorCyclePagesOnUpdate);
-        Settings.setValue(QString("%1/%2").arg(SETTINGS,"EditorCyclePagesOnUpdate"),uValue);
-    } else {
-        editorCyclePagesOnUpdate = Settings.value(QString("%1/%2").arg(SETTINGS,"EditorCyclePagesOnUpdate")).toBool();
-    }
-
-    // Show cycle pages on Update dialog - Show=true. Hide=false
-    if ( ! Settings.contains(QString("%1/%2").arg(SETTINGS,"EditorCyclePagesOnUpdateDialog"))) {
-        QVariant uValue(editorCyclePagesOnUpdateDialog);
-        Settings.setValue(QString("%1/%2").arg(SETTINGS,"EditorCyclePagesOnUpdateDialog"),uValue);
-    } else {
-        editorCyclePagesOnUpdateDialog = Settings.value(QString("%1/%2").arg(SETTINGS,"EditorCyclePagesOnUpdateDialog")).toBool();
-    }
-
     // Load the first step (on multi-line select) of selected lines in the Visual Editor
     if ( ! Settings.contains(QString("%1/%2").arg(SETTINGS,"EditorLoadSelectionStep"))) {
         QVariant uValue(editorLoadSelectionStep);
@@ -4278,15 +4259,6 @@ void Preferences::userInterfacePreferences()
       }
   }
 
-  // check if cycle each step when navigating forward by more than one step is enabled
-  QString const cycleEachPageKey("CycleEachPage");
-  if ( ! Settings.contains(QString("%1/%2").arg(SETTINGS,cycleEachPageKey))) {
-      cycleEachPage = false;
-      Settings.setValue(QString("%1/%2").arg(SETTINGS,cycleEachPageKey),cycleEachPage);
-  } else {
-      cycleEachPage = Settings.value(QString("%1/%2").arg(SETTINGS,cycleEachPageKey)).toBool();
-  }
-
   QString const fileLoadWaitTimeKey("FileLoadWaitInMSec");
   if ( ! Settings.contains(QString("%1/%2").arg(SETTINGS,fileLoadWaitTimeKey))) {
       fileLoadWaitTime = FILE_LOAD_WAIT_TIME;
@@ -4603,20 +4575,6 @@ void Preferences::setSystemTheme()
 #endif
 }
 
-void Preferences::setEditorCyclePagesOnUpdate(bool b)
-{
-    QSettings Settings;
-    editorCyclePagesOnUpdate = b;
-    Settings.setValue(QString("%1/%2").arg(SETTINGS,"EditorCyclePagesOnUpdate"),QVariant(b));
-}
-
-void Preferences::setEditorCyclePagesOnUpdateDialog(bool b)
-{
-    QSettings Settings;
-    editorCyclePagesOnUpdateDialog = b;
-    Settings.setValue(QString("%1/%2").arg(SETTINGS,"EditorCyclePagesOnUpdateDialog"),QVariant(b));
-}
-
 void Preferences::setShowSaveOnRedrawPreference(bool b)
 {
   QSettings Settings;
@@ -4633,17 +4591,6 @@ void Preferences::setShowSaveOnUpdatePreference(bool b)
   QVariant uValue(b);
   QString const showSaveOnUpdateKey("ShowSaveOnUpdate");
   Settings.setValue(QString("%1/%2").arg(SETTINGS,showSaveOnUpdateKey),uValue);
-}
-
-void Preferences::setCyclePageDisplay(bool b)
-{
-  QSettings Settings;
-  cycleEachPage = b;
-  /*
-  QVariant uValue(b);
-  QString const cyclePageDisplayKey("CycleEachPage");
-  Settings.setValue(QString("%1/%2").arg(SETTINGS,cyclePageDisplayKey),uValue);
-  */
 }
 
 void Preferences::setSnapToGridPreference(bool b)

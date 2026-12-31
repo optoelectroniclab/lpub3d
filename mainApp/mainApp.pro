@@ -561,6 +561,7 @@ HEADERS += \
     partmarks.h \
     pageoverview.h \
     pagecheck.h \
+    detailimage.h \
     pagecount.h \
     positionlock.h \
     stepcamera.h \
@@ -704,6 +705,7 @@ SOURCES += \
     partmarks.cpp \
     pageoverview.cpp \
     pagecheck.cpp \
+    detailimage.cpp \
     pagecount.cpp \
     positionlock.cpp \
     stepcamera.cpp \

@@ -8,6 +8,7 @@
 ****************************************************************************/
 
 #include "submodelusage.h"
+#include "detailimage.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -84,6 +85,7 @@ QString SubmodelRender::colouredLine(const QString &line, int colour, const QStr
 QImage SubmodelRender::mask(Step *step, const QString &addLine, const QStringList &parts, const QString &modelName,
                             FloatPairMeta &cameraAngles, const Meta &_meta, int nType)
 {
+    const DetailImage::Pause pause;
     const bool nativeRenderer = Preferences::preferredRenderer == RENDERER_NATIVE;
     if (nativeRenderer && (!step || !step->viewerOptions))
         return QImage();

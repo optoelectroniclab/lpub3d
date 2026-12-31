@@ -38,6 +38,7 @@
 
 #include "lpub.h"
 #include "render.h"
+#include "detailimage.h"
 #include "resolution.h"
 #include "meta.h"
 #include "math.h"
@@ -3604,6 +3605,7 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
             };
 
             CalculateImageBounds(Image);
+            float ImageFoV = ImageView->GetCamera()->m_fovy;
 
             // The canvas is page sized, so a large model scale can push the model
             // past its edges. While the model touches an edge, render again on a
@@ -3615,6 +3617,7 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
                 const float BaseFoV   = ImageCamera->m_fovy;
                 const bool  Ortho     = ImageCamera->IsOrtho();
                 float Factor          = 1.0f;
+                ImageFoV              = BaseFoV;
 
                 auto TouchesEdge = [](const NativeImage& Image)
                 {
@@ -3654,6 +3657,7 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
                     CalculateImageBounds(Larger);
                     Image  = Larger;
                     Factor = NewFactor;
+                    ImageFoV = NewFoV;
                 }
 
                 ImageCamera->m_fovy = BaseFoV;
@@ -3692,6 +3696,40 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
             }
 
             lcGetActiveProject()->SetImageSize(Image.Bounds.width(), Image.Bounds.height());
+
+            // the same view with more pixels for the export
+            if (DetailImage::factor() > 1.0 && Image.Bounds.isValid())
+            {
+                const QSize Size = Image.RenderedImage.size();
+                const qreal Ratio = qMin(DetailImage::factor(), qSqrt(80000000.0 / (qreal(Size.width()) * Size.height())));
+                const QSize DetailSize(qRound(Size.width() * Ratio), qRound(Size.height() * Ratio));
+                lcCamera* ImageCamera = ImageView->GetCamera();
+                const float BaseFoV   = ImageCamera->m_fovy;
+                const float LineWidth = Preferences.mLineWidth;
+
+                ImageCamera->m_fovy    = ImageFoV;
+                Preferences.mLineWidth = float(LineWidth * Ratio);
+                if (ImageView->BeginRenderToImage(DetailSize.width(), DetailSize.height()))
+                {
+                    ActiveModel->SetTemporaryStep(ImageStep);
+                    ImageView->OnDraw();
+                    const QImage Detail = ImageView->GetRenderImage();
+                    const lcMatrix44 WorldViewProjection = GetWorldViewProjection(Detail);
+                    ImageView->EndRenderToImage();
+                    ActiveModel->SetTemporaryStep(CurrentStep);
+                    if (!ActiveModel->IsActive())
+                        ActiveModel->CalculateStep(LC_STEP_MAX);
+
+                    const QPoint TopLeft(qRound(Image.Bounds.left() * Ratio), qRound(Image.Bounds.top() * Ratio));
+                    const QSize  CropSize(qRound(Image.Bounds.width() * Ratio), qRound(Image.Bounds.height() * Ratio));
+                    const QString Text = O->ImageType == Options::CSI
+                            ? PartMarks::Projection::text(WorldViewProjection, DetailSize.width(), DetailSize.height(), TopLeft) : QString();
+                    if (!DetailImage::save(Detail.copy(QRect(TopLeft, CropSize)), O->OutputFileName, Text))
+                        emit gui->messageSig(LOG_ERROR, QObject::tr("Could not write the detailed image of %1.").arg(O->OutputFileName));
+                }
+                Preferences.mLineWidth = LineWidth;
+                ImageCamera->m_fovy    = BaseFoV;
+            }
 
         }
         else

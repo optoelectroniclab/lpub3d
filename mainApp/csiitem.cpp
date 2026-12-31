@@ -37,6 +37,7 @@
 #include "ranges_element.h"
 #include "callout.h"
 #include "csiitem.h"
+#include "detailimage.h"
 #include "viewsection.h"
 #include "csiannotation.h"
 #include "dependencies.h"
@@ -1544,5 +1545,6 @@ void CsiItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, Q
     painter->setPen(pen);
     painter->setBrush(Qt::transparent);
     painter->drawRect(this->boundingRect());
-    QGraphicsPixmapItem::paint(painter,option,widget);
+    if (!DetailImage::paint(painter,this))
+        QGraphicsPixmapItem::paint(painter,option,widget);
 }

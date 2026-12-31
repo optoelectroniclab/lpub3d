@@ -46,6 +46,9 @@
 #include "dialogexportpages.h"
 #include "exportbackground.h"
 #include "pagecheck.h"
+#include "detailimage.h"
+
+#include <QScopeGuard>
 #include "messageboxresizable.h"
 
 // Set to enable print/export trace logging
@@ -1070,7 +1073,11 @@ void Gui::exportAsPdf()
   qreal dpr = Gui::exportPixelRatio;
 
   // set export page elements or image
-  bool exportPdfElements = !Preferences::pdfPageImage && dpr == 1.0;
+  bool exportPdfElements = !Preferences::pdfPageImage && dpr >= 1.0;
+
+  // sharper models with a higher pixel ratio
+  DetailImage::setFactor(dpr);
+  const auto resetDetail = qScopeGuard([]() { DetailImage::setFactor(1.0); });
 
   // instantiate the scene and view
   gui->KexportScene = LGraphicsScene(gui);
@@ -1198,10 +1205,11 @@ void Gui::exportAsPdf()
       dpFlags.printing = true;
       Gui::drawPage(dpFlags);
       problems << PageCheck::check(&gui->KexportScene, boundingRect, Gui::displayPageNum);
-      gui->KexportScene.setSceneRect(0.0,0.0,adjPageWidthPx,adjPageHeightPx);
       if (exportPdfElements) {
+          gui->KexportScene.setSceneRect(boundingRect);
           gui->KexportScene.render(&painter);
       } else {
+          gui->KexportScene.setSceneRect(0.0,0.0,adjPageWidthPx,adjPageHeightPx);
           QImage image(adjPageWidthPx, adjPageHeightPx, QImage::Format_RGB32);
           image.setDevicePixelRatio(dpr);
           image.fill(Qt::white);
@@ -1589,6 +1597,10 @@ void Gui::exportAs(const QString &_suffix)
 
   // calculate device pixel ratio
   qreal dpr = Gui::exportPixelRatio;
+
+  // sharper models with a higher pixel ratio
+  DetailImage::setFactor(dpr);
+  const auto resetDetail = qScopeGuard([]() { DetailImage::setFactor(1.0); });
 
   // initialize progress dialogue
   QString message = tr("instructions to %1 to %2...").arg(type, suffix);

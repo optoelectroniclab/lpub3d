@@ -26,6 +26,7 @@
 #include <QTextStream>
 
 #include "submodelitem.h"
+#include "detailimage.h"
 #include "submodelusage.h"
 #include "maincolor.h"
 #include "step.h"
@@ -512,7 +513,7 @@ int SubModel::createSubModelImage(
   } // !Gui::exportingObjects() || nativeRenderer
 
   // Generate and renderer Submodel file
-  if (!rc && (! submodel.exists() || imageOutOfDate)) {
+  if (!rc && (! submodel.exists() || imageOutOfDate || DetailImage::isMissing(imageName))) {
 
       timer.start();
 
@@ -555,7 +556,7 @@ int SubModel::createSubModelImage(
       viewerOptions->ImageWidth  = 1600;
       viewerOptions->ImageHeight = 1600;
   } else {
-      pixmap->load(imageName);
+      DetailImage::load(pixmap, imageName);
       viewerOptions->ImageWidth  = pixmap->width();
       viewerOptions->ImageHeight = pixmap->height();
   }
@@ -1585,7 +1586,8 @@ void SMGraphicsPixmapItem::paint(QPainter *painter, const QStyleOptionGraphicsIt
     painter->setPen(pen);
     painter->setBrush(Qt::transparent);
     painter->drawRect(this->boundingRect());
-    QGraphicsPixmapItem::paint(painter,option,widget);
+    if (!DetailImage::paint(painter,this))
+        QGraphicsPixmapItem::paint(painter,option,widget);
 }
 
 //-----------------------------------------

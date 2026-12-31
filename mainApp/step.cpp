@@ -32,6 +32,7 @@
 
 #include "lpub.h"
 #include "step.h"
+#include "detailimage.h"
 #include "range.h"
 #include "ranges.h"
 #include "render.h"
@@ -693,7 +694,7 @@ int Step::createCsi(
 
   // Generate the renderer CSI file
 
-  if (!rc && (!csiExist || csiOutOfDate)) {
+  if (!rc && (!csiExist || csiOutOfDate || DetailImage::isMissing(pngName))) {
 
      timer.start();
 
@@ -838,7 +839,7 @@ int Step::createCsi(
 
   // If not using LDView SCall, populate pixmap
   if (! Render::useLDViewSCall()) {
-      pixmap->load(pngName);
+      DetailImage::load(pixmap, pngName);
       csiPlacement.size[0] = pixmap->width();
       csiPlacement.size[1] = pixmap->height();
       viewerOptions->ImageWidth  = pixmap->width();
@@ -982,6 +983,14 @@ void Step::addPartsInPlace(
   QFile::remove(original);
   QFile::copy(pngName, original);
 
+  // the detailed images for the export are changed in the same way
+  const bool detailed = DetailImage::factor() > 1.0;
+  if (detailed) {
+    QDir().mkpath(QFileInfo(DetailImage::fileName(original)).absolutePath());
+    QFile::remove(DetailImage::fileName(original));
+    QFile::copy(DetailImage::fileName(pngName), DetailImage::fileName(original));
+  }
+
   for (double transparency : transparencies) {
     QStringList placeLines;
     const QStringList parts = PartMarks::partsInPlace(csiParts, placeMarks, transparency, placeLines);
@@ -1000,7 +1009,9 @@ void Step::addPartsInPlace(
     if (! rc)
       rc = renderer->renderCsi(addLine, parts, QStringList(csiKey), image, meta, nType);
     *viewerOptions = options;
-    if (rc || ! PartMarks::blend(pngName, original, image, transparency))
+    if (rc || ! PartMarks::blend(pngName, original, image, transparency) ||
+        (detailed && ! PartMarks::blend(DetailImage::fileName(pngName), DetailImage::fileName(original),
+                                        DetailImage::fileName(image), transparency)))
       emit gui->messageSig(LOG_ERROR,QObject::tr("Cannot show the parts of step %1 in their place in %2.").arg(stepNumber.number).arg(top.modelName));
   }
 }

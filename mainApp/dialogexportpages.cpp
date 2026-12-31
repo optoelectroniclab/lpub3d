@@ -108,8 +108,9 @@ DialogExportPages::DialogExportPages(QWidget *parent) :
         ui->checkBoxIgnoreMixedPageSizes->setChecked(Preferences::ignoreMixedPageSizesMsg);
     }
 
+    ui->checkBoxPdfPageImage->setChecked(Preferences::pdfPageImage);
     ui->spinPixelRatio->setValue(Gui::exportPixelRatio);
-    ui->spinPixelRatio->setToolTip(tr("Change the export DPI pixel ratio. When not 1.0, Use Page Image is automatically is selected."));
+    ui->spinPixelRatio->setToolTip(tr("Pixels of the exported models relative to the resolution of the document, 2.0 renders them twice as sharp. Below 1.0, Use Page Image is selected automatically."));
 
     ui->checkBoxResetCache->setChecked(false);
 
@@ -315,8 +316,11 @@ void DialogExportPages::getPixelRatioMsg(double value)
     ui->labelPixelRatioFactor->setText(tr("Exported %1").arg(exportedPixels));
     ui->labelPixelRatioFactor->setToolTip(tr("The exported build instruction document %1.").arg(pixelUnits));
     ui->checkBoxPdfPageImage->setVisible(Gui::m_exportMode == EXPORT_PDF);
-    ui->checkBoxPdfPageImage->setChecked(Preferences::pdfPageImage || value > 1.0 || value < 1.0);
-    ui->checkBoxPdfPageImage->setEnabled(value == 1.0);
+    if (value < 1.0)
+        ui->checkBoxPdfPageImage->setChecked(true);
+    else if (!ui->checkBoxPdfPageImage->isEnabled())
+        ui->checkBoxPdfPageImage->setChecked(Preferences::pdfPageImage); // it was only selected for the low pixel ratio
+    ui->checkBoxPdfPageImage->setEnabled(value >= 1.0);
 }
 
 QString const DialogExportPages::pageRangeText() {
@@ -357,7 +361,7 @@ bool DialogExportPages::doNotShowPageProcessDlg() {
 
 bool DialogExportPages::pdfPageImage()
 {
-    bool ok = ui->spinPixelRatio->value() > 1.0 || ui->spinPixelRatio->value() < 1.0 ? Preferences::pdfPageImage : true;
+    bool ok = ui->spinPixelRatio->value() < 1.0 ? Preferences::pdfPageImage : true;
     return ui->checkBoxPdfPageImage->isChecked() && ok;
 }
 

@@ -38,6 +38,7 @@
 
 #include "lpub.h"
 #include "pli.h"
+#include "detailimage.h"
 #include "step.h"
 #include "ranges.h"
 #include "callout.h"
@@ -1173,7 +1174,8 @@ int Pli::createPartImage(
         bool addViewerPliPartContent = !lpub->ldrawFile.viewerStepContentExist(viewerPliPartKey);
 
         // Generate and renderer  PLI Part file
-        if ( ! part.exists() || addViewerPliPartContent) {
+        const bool renderPart = ! part.exists() || DetailImage::isMissing(imageName);
+        if (renderPart || addViewerPliPartContent) {
 
             showElapsedTime = true;
 
@@ -1226,7 +1228,7 @@ int Pli::createPartImage(
             QString pliPartKey = QString("%1;%3").arg(keyPart1, keyPart2);
             lpub->ldrawFile.insertViewerStep(viewerPliPartKey,pliFile,pliFileR,pliFileU,ldrNames.first(),imageName,pliPartKey,multistep,callout,Options::PLI);
 
-            if (! rc && ! part.exists()) {
+            if (! rc && renderPart) {
 
                 // create a temporary DAT to feed the renderer
                 part.setFileName(ldrNames.first());
@@ -1274,7 +1276,7 @@ int Pli::createPartImage(
             emit gui->setPliIconPathSig(imageKey,imageName);
 
         if (pixmap && (pT == NORMAL_PART))
-            pixmap->load(imageName);
+            DetailImage::load(pixmap, imageName);
 
         if (showElapsedTime) {
             if (!ptRc) {
@@ -4362,7 +4364,8 @@ void PGraphicsPixmapItem::paint(QPainter *painter, const QStyleOptionGraphicsIte
     painter->setPen(pen);
     painter->setBrush(Qt::transparent);
     painter->drawRect(this->boundingRect());
-    QGraphicsPixmapItem::paint(painter,option,widget);
+    if (!DetailImage::paint(painter,this))
+        QGraphicsPixmapItem::paint(painter,option,widget);
 }
 
 void PGraphicsPixmapItem::contextMenuEvent(

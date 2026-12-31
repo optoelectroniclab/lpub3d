@@ -708,6 +708,8 @@ bool PartMarks::blend(const QString &imageFile, const QString &originalFile, con
     result = result.convertToFormat(QImage::Format_ARGB32);
     result.setDotsPerMeterX(image.dotsPerMeterX());
     result.setDotsPerMeterY(image.dotsPerMeterY());
+    for (const QString &key : image.textKeys())
+        result.setText(key, image.text(key));
     result.setText(TextKey, projection.shifted(area.topLeft()));
     return result.save(imageFile, "PNG");
 }

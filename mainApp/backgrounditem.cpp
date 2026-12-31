@@ -37,6 +37,7 @@
 #include <QAction>
 #include <QMenu>
 #include <QPainter>
+#include <QPaintEngine>
 #include <QDir>
 #include <QFile>
 #include "color.h"
@@ -219,6 +220,12 @@ void BackgroundItem::setBackground(
 
   painter.setBrush(brushColor);
 
+  flat        = backgroundData.type != BackgroundData::BgImage && ! useGradient;
+  shape       = prect;
+  shapePen    = penColor.alpha() ? pen : QPen(Qt::NoPen);
+  shapeBrush  = backgroundData.type == BackgroundData::BgTransparent ? QBrush(Qt::NoBrush) : QBrush(brushColor);
+  shapeRadius = borderData.type == BorderData::BdrRound ? qreal(borderData.radius) : 0.0;
+
   if (borderData.type == BorderData::BdrRound) {
       // Set border
       qreal rx = borderData.radius;
@@ -256,6 +263,20 @@ void BackgroundItem::setBackground(
   setToolTip(toolTip);
   setFlag(QGraphicsItem::ItemIsSelectable,true);
   setFlag(QGraphicsItem::ItemIsMovable,true);
+}
+
+void BackgroundItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget)
+{
+  if (! flat || ! painter->paintEngine() || painter->paintEngine()->type() != QPaintEngine::Pdf) {
+      QGraphicsPixmapItem::paint(painter,option,widget);
+      return;
+  }
+  painter->setPen(shapePen);
+  painter->setBrush(shapeBrush);
+  if (shapeRadius > 0)
+      painter->drawRoundedRect(shape,shapeRadius,shapeRadius);
+  else
+      painter->drawRect(shape);
 }
 
 int BackgroundItem::pageSizeP(int which) {

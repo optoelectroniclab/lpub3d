@@ -2177,5 +2177,5 @@ void SubModelBackgroundItem::paint(QPainter *painter, const QStyleOptionGraphics
   painter->setPen(pen);
   painter->setBrush(Qt::transparent);
   painter->drawRect(this->boundingRect());
-  QGraphicsPixmapItem::paint(painter,option,widget);
+  BackgroundItem::paint(painter,option,widget);
 }

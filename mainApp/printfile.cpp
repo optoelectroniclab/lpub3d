@@ -17,7 +17,6 @@
 
 #include <QPrintDialog>
 #include <QPrintPreviewDialog>
-#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QVBoxLayout>
 #include <QSettings>
@@ -33,6 +32,7 @@
 #include <QProcess>
 #include <QErrorMessage>
 #include <QBuffer>
+#include <QSaveFile>
 #include <QRegularExpression>
 #include <QSvgGenerator>
 #include <algorithm>
@@ -44,7 +44,7 @@
 #include "progress_dialog.h"
 #include "pagebackgrounditem.h"
 #include "dialogexportpages.h"
-#include "backgrounditem.h"
+#include "exportbackground.h"
 #include "messageboxresizable.h"
 
 // Set to enable print/export trace logging
@@ -581,50 +581,23 @@ void Gui::exportAsObjDialog() {
   gui->exportAsDialog(EXPORT_WAVEFRONT);
 }
 
-namespace {
-
-// white backgrounds apply to one export or print job only
-void clearWhiteBackgrounds()
-{
-  BackgroundItem::exportWhitePage  = false;
-  BackgroundItem::exportWhiteBoxes = false;
-}
-
-void setWhiteBackgrounds(bool print, bool page, bool boxes)
-{
-  BackgroundItem::exportWhitePage  = page;
-  BackgroundItem::exportWhiteBoxes = boxes;
-  QSettings Settings;
-  Settings.setValue(DialogExportPages::whitePageKey(print), page);
-  Settings.setValue(DialogExportPages::whiteBoxesKey(print), boxes);
-}
-
 // asked before the system print dialog, which cannot show our own options
-bool printBackgroundDialog(QWidget *parent)
+static bool printBackgroundDialog(QWidget *parent)
 {
-  QSettings Settings;
   QDialog dialog(parent);
   dialog.setWindowTitle(QObject::tr("Print Background"));
   QVBoxLayout *layout = new QVBoxLayout(&dialog);
-  QCheckBox *page  = new QCheckBox(QObject::tr("White page background"), &dialog);
-  QCheckBox *boxes = new QCheckBox(QObject::tr("White parts list and callout backgrounds"), &dialog);
-  page->setToolTip(QObject::tr("Applies to this printout only. The document is not changed."));
-  boxes->setToolTip(page->toolTip());
-  page->setChecked(Settings.value(DialogExportPages::whitePageKey(true), false).toBool());
-  boxes->setChecked(Settings.value(DialogExportPages::whiteBoxesKey(true), false).toBool());
+  ExportBackground::Box *background = new ExportBackground::Box(true/*print*/, &dialog);
   QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
   QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
   QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-  layout->addWidget(page);
-  layout->addWidget(boxes);
+  layout->addWidget(background);
   layout->addWidget(buttons);
   if (dialog.exec() != QDialog::Accepted)
     return false;
-  setWhiteBackgrounds(true, page->isChecked(), boxes->isChecked());
+  ExportBackground::apply(background->choice(), true/*print*/);
   return true;
 }
-
-} // namespace
 
 bool Gui::exportAsDialog(ExportMode m)
 {
@@ -666,9 +639,9 @@ bool Gui::exportAsDialog(ExportMode m)
       Gui::resetCache = dialog->resetCache();
 
       if (DialogExportPages::hasPageBackground())
-        setWhiteBackgrounds(m == PRINT_FILE, dialog->whitePage(), dialog->whiteBoxes());
+        ExportBackground::apply(dialog->background(), m == PRINT_FILE);
       else
-        clearWhiteBackgrounds();
+        ExportBackground::reset();
 
       QSettings Settings;
       if (Preferences::ignoreMixedPageSizesMsg != dialog->ignoreMixedPageSizesMsg())
@@ -732,7 +705,7 @@ bool Gui::exportAsDialog(ExportMode m)
       }
       // a preview draws its pages later and clears these itself
       if (Preferences::modeGUI)
-        clearWhiteBackgrounds();
+        ExportBackground::reset();
     }
 
   return true;
@@ -1017,7 +990,7 @@ void Gui::exportAsPdf()
       fileName = QFileDialog::getSaveFileName(
             gui,
             tr("Export File Name"),
-            QDir::currentPath() + QDir::separator() + baseName,
+            QDir::currentPath() + QDir::separator() + baseName + ".pdf",
             tr("PDF File (*.pdf)"));
 
       if (fileName.isEmpty()) {
@@ -1030,16 +1003,9 @@ void Gui::exportAsPdf()
       fileName = Gui::saveFileName;
   }
 
-  // want info about output file now, not model file
-  fileInfo.setFile(fileName);
-
-  // append proper PDF file extension if needed
-  QString suffix = fileInfo.suffix();
-  if (suffix == "") {
-      fileName += ".pdf";
-    } else if (suffix != ".pdf" && suffix != ".PDF") {
-      fileName = fileInfo.path() + QDir::separator() + fileInfo.completeBaseName() + ".pdf";
-    }
+  // append the PDF file extension if needed, a name like "model_150_DPI_1.5x" has none
+  if (! fileName.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive))
+      fileName += QLatin1String(".pdf");
 
   // QMessageBox box; // old
   QMessageBoxResizable box;
@@ -1050,27 +1016,31 @@ void Gui::exportAsPdf()
   box.setWindowFlags (Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
   box.setWindowTitle(tr ("%1 Export pdf").arg(VER_PRODUCTNAME_STR));
 
-  // check if file open by another program
-  QFile printFile(fileName);
-  if ( ! printFile.open(QFile::ReadWrite)) {
-
-      QString title = "<b>" + tr ("Cannot open file.") + "</b>";
-      QString text = tr ("Cannot open %1 for writing:\n%2")
-                         .arg(QDir::toNativeSeparators(fileName),
-                              printFile.errorString());
-
-      box.setText (title);
-      box.setInformativeText (text);
-
-      bool release = false;
-      if (Preferences::modeGUI && (box.exec() == QMessageBox::Retry)) {
-          if ( ! printFile.open(QFile::ReadWrite)) {
-              release = true;
-          }
-      } else {
-          release = true;
+  // the new document replaces an existing file when it is complete, so a cancelled export does not destroy it
+  QSaveFile pdfFile(fileName);
+  auto writable = [&](QString &error)
+  {
+      // an existing file can be open in another program
+      QFile existing(fileName);
+      if (existing.exists() && ! existing.open(QFile::ReadWrite)) {
+          error = existing.errorString();
+          return false;
       }
-      if (release) {
+      existing.close();
+      if (! pdfFile.open(QIODevice::WriteOnly)) {
+          error = pdfFile.errorString();
+          return false;
+      }
+      return true;
+  };
+
+  QString fileError;
+  while (! writable(fileError)) {
+      const QString text = tr ("Cannot open %1 for writing:\n%2")
+                               .arg(QDir::toNativeSeparators(fileName), fileError);
+      box.setText ("<b>" + tr ("Cannot open file.") + "</b>");
+      box.setInformativeText (text);
+      if (! Preferences::modeGUI || box.exec() != QMessageBox::Retry) {
           emit gui->messageSig(LOG_INFO_STATUS, tr("Cannot open file. %1").arg(text));
           // release Visual Editor
           emit gui->setExportingSig(false);
@@ -1089,7 +1059,8 @@ void Gui::exportAsPdf()
   int adjPageWidthPx = 0, adjPageHeightPx = 0;
 
   // create a PDF pdfWriter
-  QPdfWriter pdfWriter(fileName);
+  QPdfWriter pdfWriter(&pdfFile);
+  pdfWriter.setTitle(QFileInfo(Gui::curFile).completeBaseName());
   pdfWriter.setCreator(QString("%1 %2")
                        .arg(QString::fromLatin1(VER_PRODUCTNAME_STR),
                             QString::fromLatin1(VER_PRODUCTVERSION_STR)));
@@ -1099,8 +1070,6 @@ void Gui::exportAsPdf()
 
   // set export page elements or image
   bool exportPdfElements = !Preferences::pdfPageImage && dpr == 1.0;
-
-  QString messageIntro = exportPdfElements ? tr("Exporting page ") : tr("Step 1. Creating image for page ");
 
   // instantiate the scene and view
   gui->KexportScene = LGraphicsScene(gui);
@@ -1112,9 +1081,6 @@ void Gui::exportAsPdf()
   Gui::drawPage(dpFlags);
   Gui::clearPage();
   Gui::displayPageNum = Gui::prevDisplayPageNum;
-
-  int _displayPageNum = 0;
-  int _maxPages       = 0;
 
   QString message = tr("instructions to pdf...");
 
@@ -1129,452 +1095,129 @@ void Gui::exportAsPdf()
   }
   emit gui->messageSig(LOG_INFO_STATUS,tr("Starting export %1").arg(message));
 
-  // reset page indicators
-  _displayPageNum = 0;
-  _maxPages       = 0;
-
-  // page store
-  struct PdfPage {
-      QImage image;
-      float pageWidthIn;
-      float pageHeightIn;
-      QPageLayout pageLayout;
-  };
-  QMap<int, PdfPage> pages;
-
-  if (Gui::processOption != EXPORT_PAGE_RANGE) {
-
-      if(Gui::processOption == EXPORT_ALL_PAGES) {
-          _displayPageNum = 1 + Gui::pa;
-          _maxPages = Gui::maxPages;
-        }
-
-      if (Gui::processOption == EXPORT_CURRENT_PAGE) {
-          _displayPageNum = Gui::displayPageNum;
-          _maxPages       = Gui::displayPageNum;
-        }
-
-      message = tr("Export %1 pages to pdf").arg(_maxPages);
-      emit gui->messageSig(LOG_INFO_STATUS,message);
-
-      if (Preferences::modeGUI) {
-          gui->m_progressDialog->setLabelText(message);
-          gui->m_progressDialog->setRange(_displayPageNum,_maxPages);
-          QCoreApplication::processEvents();
-      }
-
-      // set displayPageNum so we can send the correct index to retrieve page size data
-      Gui::displayPageNum = _displayPageNum;
-
-      // set initial pdfWriter page layout
-      pdfWriter.setPageLayout(getPageLayout());
-
-      QPainter painter;
-      if (exportPdfElements) {
-         // initialize painter with pdfWriter
-         painter.begin(&pdfWriter);
-      }
-
-      // step 1. generate page pixmaps
-      for (Gui::displayPageNum = _displayPageNum; Gui::displayPageNum <= _maxPages; Gui::displayPageNum++) {
-
-          if (! Gui::exporting()) {
-              if (exportPdfElements)
-                  painter.end();
-              message = tr("Export to pdf terminated before completion. %1 pages of %2 processed%3.")
-                           .arg(Gui::displayPageNum - 1).arg(_maxPages).arg(gui->elapsedTime(exportTimer.elapsed()));
-              emit gui->messageSig(LOG_INFO_STATUS,message);
-              if (Preferences::modeGUI) {
-                  QApplication::restoreOverrideCursor();
-                  gui->m_progressDialog->setBtnToClose();
-                  gui->m_progressDialog->setLabelText(message, true/*alert*/);
-              }
-              emit gui->setExportingSig(false);
-              restoreCurrentPage();
-              return;
-          }
-
-          message = tr("%1 %2 of %3...")
-                        .arg(messageIntro)
-                        .arg(Gui::displayPageNum)
-                        .arg(_maxPages);
-          emit gui->messageSig(LOG_INFO_STATUS,message);
-
-          if (Preferences::modeGUI) {
-              gui->m_progressDialog->setLabelText(message);
-              gui->m_progressDialog->setValue(Gui::displayPageNum);
-              QApplication::processEvents();
-          }
-
-          // get size of output image, in pixels
-          gui->getExportPageSize(pageWidthPx, pageHeightPx);
-          adjPageWidthPx  = int(double(pageWidthPx)  * dpr);
-          adjPageHeightPx = int(double(pageHeightPx) * dpr);
-
-          bool  ls = getPageOrientation() == Landscape;
-
-          message = tr("                  %8 %3 of %4, size(pixels) W %1 x H %2, orientation %5, DPI %6, pixel ratio %7...")
-                       .arg(adjPageWidthPx)
-                       .arg(adjPageHeightPx)
-                       .arg(Gui::displayPageNum)
-                       .arg(_maxPages)
-                       .arg(ls ? tr("Landscape") : tr("Portrait"))
-                       .arg(int(resolution()))
-                       .arg(dpr)
-                       .arg(messageIntro);
-          emit gui->messageSig(LOG_NOTICE,message);
-
-          // initiialize the image
-          QImage image(adjPageWidthPx, adjPageHeightPx, QImage::Format_ARGB32);
-          image.setDevicePixelRatio(dpr);
-
-          // set up the view - use unscaled page size
-          QRectF boundingRect(0.0, 0.0, int(pageWidthPx),int(pageHeightPx));
-          QRect bounding(0, 0, int(pageWidthPx),int(pageHeightPx));
-          gui->KexportView.scale(1.0,1.0);
-          gui->KexportView.setMinimumSize(int(pageWidthPx),int(pageHeightPx));
-          gui->KexportView.setMaximumSize(int(pageWidthPx),int(pageHeightPx));
-          gui->KexportView.setGeometry(bounding);
-          gui->KexportView.setSceneRect(boundingRect);
-          gui->KexportView.setRenderHints(
-                QPainter::Antialiasing |
-                QPainter::TextAntialiasing |
-                QPainter::SmoothPixmapTransform);
-          gui->KexportView.centerOn(boundingRect.center());
-          Gui::clearPage();
-
-          // paint to the image the scene we view
-          if (!exportPdfElements) {
-              // initialize painter with image
-              painter.begin(&image);
-              // clear the pixels of the image
-              image.fill(Qt::white);
-          }
-
-          // render this page
-          dpFlags.printing = true;
-          Gui::drawPage(dpFlags);
-          gui->KexportScene.setSceneRect(0.0,0.0,adjPageWidthPx,adjPageHeightPx);
-          gui->KexportScene.render(&painter);
-          Gui::clearPage();
-
-          if (exportPdfElements) {
-              // prepare pdfWriter to render next page
-              if(Gui::displayPageNum < _maxPages) {
-                  bool nextPage = true;
-                  pdfWriter.setPageLayout(getPageLayout(nextPage));
-                  pdfWriter.newPage();
-              }
-          } else {
-              // store the image and required page attributes
-              gui->getExportPageSize(pageWidthIn, pageHeightIn, Inches);
-              PdfPage pdfPage;
-              pdfPage.image       = image;
-              pdfPage.pageWidthIn  = pageWidthIn;
-              pdfPage.pageHeightIn = pageHeightIn;
-
-              // store pdfWriter next page layout
-              if(Gui::displayPageNum < _maxPages) {
-                  bool nextPage = true;
-                  pdfPage.pageLayout = getPageLayout(nextPage);
-              }
-
-              // store the rendered page
-              QMap<int, PdfPage>::iterator i = pages.find(Gui::displayPageNum);
-              if (i != pages.end())
-                  pages.erase(i);
-              pages.insert(Gui::displayPageNum,pdfPage);
-
-              // wrap up paint to image
-              painter.end();
-          }
-      } // end of step 1. generate page pixmaps
-
-      if (Preferences::modeGUI)
-          gui->m_progressDialog->setValue(_maxPages);
-
-      if (exportPdfElements) {
-          // wrap up paint to pdfWriter
-          painter.end();
-      } else {
-          // step 2. paint generated page pixmaps to the pdfWriter
-          painter.begin(&pdfWriter);
-
-          if (Preferences::modeGUI)
-              gui->m_progressDialog->setRange(1,pages.count());
-
-          const QList keys = pages.keys();
-          for (int page : keys) {
-
-              message = tr("Step 2. Exporting pdf document page %1 of %2").arg(page).arg(pages.count());
-              emit gui->messageSig(LOG_INFO_STATUS,message);
-
-              if (Preferences::modeGUI) {
-                  gui->m_progressDialog->setLabelText(message);
-                  gui->m_progressDialog->setValue(page);
-                  QApplication::processEvents();
-              }
-
-              if (! Gui::exporting()) {
-                  painter.end();
-                  message = tr("Export to pdf terminated before completion. %2 pages of %3 processed%4.")
-                                .arg(page).arg(pages.count()).arg(Gui::elapsedTime(exportTimer.elapsed()));
-                  emit gui->messageSig(LOG_INFO_STATUS,message);
-                  if (Preferences::modeGUI) {
-                      QApplication::restoreOverrideCursor();
-                      gui->m_progressDialog->setBtnToClose();
-                      gui->m_progressDialog->setLabelText(message, true/*alert*/);
-                  }
-                  emit gui->setExportingSig(false);
-                  restoreCurrentPage();
-                  return;
-              }
-
-              // render this page's image to the pdfWriter
-              painter.drawImage(QRect(0,0,
-                                       int(pdfWriter.logicalDpiX()*pages[page].pageWidthIn),
-                                       int(pdfWriter.logicalDpiY()*pages[page].pageHeightIn)),
-                                       pages[page].image);
-
-              // prepare to render next page
-              if(page < pages.count()) {
-                  pdfWriter.setPageLayout(pages[page].pageLayout);
-                  pdfWriter.newPage();
-              }
-          }
-
-          if (Preferences::modeGUI)
-              gui->m_progressDialog->setValue(pages.count());
-
-          // wrap up paint to pdfWriter
-          pages.clear();
-          painter.end();
-      }
-
-  } else {
-
+  // pages to export
+  QList<int> pages;
+  if (Gui::processOption == EXPORT_PAGE_RANGE) {
       const QStringList pageRanges = Gui::pageRangeText.split(",");
-      QList<int> printPages;
       for (QString const &ranges : pageRanges) {
-          if (ranges.contains("-")) {
-              QStringList range = ranges.split("-");
-              int minPage = range[0].toInt();
-              int maxPage = range[1].toInt();
-              for(int i = minPage; i <= maxPage; i++) {
-                  printPages.append(i);
-                }
-            } else {
-              printPages.append(ranges.toInt());
-            }
-        }
+          const QStringList range = ranges.split("-");
+          for (int i = range.first().toInt(); i <= range.last().toInt(); i++)
+              pages.append(i);
+      }
+      std::sort(pages.begin(),pages.end(),lessThan);
+      pages.erase(std::unique(pages.begin(),pages.end()),pages.end());
+  } else if (Gui::processOption == EXPORT_CURRENT_PAGE) {
+      pages.append(Gui::displayPageNum);
+  } else {
+      for (int i = 1 + Gui::pa; i <= Gui::maxPages; i++)
+          pages.append(i);
+  }
+  pages.erase(std::remove_if(pages.begin(),pages.end(),[](int page) { return page < 1 || page > Gui::maxPages; }),pages.end());
+  const int pageCount = int(pages.size());
 
-      std::sort(printPages.begin(),printPages.end(),lessThan);
+  message = tr("Export %1 pages to pdf").arg(pageCount);
+  emit gui->messageSig(LOG_INFO_STATUS,message);
 
-      message = tr("Export %1 pages to pdf").arg(printPages.count());
+  if (Preferences::modeGUI) {
+      gui->m_progressDialog->setLabelText(message);
+      gui->m_progressDialog->setRange(0,pageCount);
+      QCoreApplication::processEvents();
+  }
+
+  // each page is written when it is drawn, so only one page is kept in memory
+  QPainter painter;
+  for (int i = 0; i < pageCount; i++) {
+
+      if (! Gui::exporting()) {
+          painter.end();
+          pdfFile.cancelWriting();
+          message = tr("Export to pdf terminated before completion. %1 pages of %2 processed%3.")
+                       .arg(i).arg(pageCount).arg(Gui::elapsedTime(exportTimer.elapsed()));
+          emit gui->messageSig(LOG_INFO_STATUS,message);
+          if (Preferences::modeGUI) {
+              QApplication::restoreOverrideCursor();
+              gui->m_progressDialog->setBtnToClose();
+              gui->m_progressDialog->setLabelText(message, true/*alert*/);
+          }
+          emit gui->setExportingSig(false);
+          restoreCurrentPage();
+          return;
+      }
+
+      // the page size functions use the display page
+      Gui::displayPageNum = pages[i];
+
+      message = tr("Exporting page %1 (%2 of %3)...").arg(Gui::displayPageNum).arg(i + 1).arg(pageCount);
       emit gui->messageSig(LOG_INFO_STATUS,message);
 
       if (Preferences::modeGUI) {
           gui->m_progressDialog->setLabelText(message);
-          gui->m_progressDialog->setRange(1,printPages.count());
-          QCoreApplication::processEvents();
+          gui->m_progressDialog->setValue(i);
+          QApplication::processEvents();
       }
 
-      int _pageCount = 0;
+      // get size of output image, in pixels
+      gui->getExportPageSize(pageWidthPx, pageHeightPx);
+      adjPageWidthPx  = int(double(pageWidthPx)  * dpr);
+      adjPageHeightPx = int(double(pageHeightPx) * dpr);
 
-      // set displayPageNum so we can send the correct index to retrieve page size data
-      Gui::displayPageNum = printPages.first();
+      emit gui->messageSig(LOG_NOTICE,tr("Page %1, size(pixels) W %2 x H %3, orientation %4, DPI %5, pixel ratio %6")
+                                         .arg(Gui::displayPageNum)
+                                         .arg(adjPageWidthPx)
+                                         .arg(adjPageHeightPx)
+                                         .arg(getPageOrientation() == Landscape ? tr("Landscape") : tr("Portrait"))
+                                         .arg(int(resolution()))
+                                         .arg(dpr));
 
-      // set initial pdfWriter page layout
+      // start the page, the layout is used from the next new page on
       pdfWriter.setPageLayout(getPageLayout());
-
-      QPainter painter;
-      if (exportPdfElements) {
-         // initialize painter with pdfWriter
-         painter.begin(&pdfWriter);
-      }
-
-      // step 1. generate page pixmaps
-      for (int printPage : printPages) {
-
-          _pageCount++;
-
-          if (! Gui::exporting()) {
-              if (exportPdfElements)
-                  painter.end();
-              message = tr("Export to pdf terminated before completion. %2 pages of %3 processed%4.")
-                            .arg(_pageCount).arg(printPages.count()).arg(Gui::elapsedTime(exportTimer.elapsed()));
-              emit gui->messageSig(LOG_INFO_STATUS,message);
-              if (Preferences::modeGUI) {
-                  QApplication::restoreOverrideCursor();
-                  gui->m_progressDialog->setBtnToClose();
-                  gui->m_progressDialog->setLabelText(message, true/*alert*/);
-              }
-              emit gui->setExportingSig(false);
-              restoreCurrentPage();
-              return;
-          }
-
-          Gui::displayPageNum = printPage;
-
-          message = tr("%1 %2 (%3 of %4) from the range of %5...")
-                       .arg(messageIntro)
-                       .arg(Gui::displayPageNum)
-                       .arg(_pageCount)
-                       .arg(printPages.count())
-                       .arg(pageRanges.join(" "));
-          emit gui->messageSig(LOG_INFO_STATUS,message);
-
-          if (Preferences::modeGUI) {
-              gui->m_progressDialog->setLabelText(message);
-              gui->m_progressDialog->setValue(_pageCount);
-              QApplication::processEvents();
-          }
-
-          // get size of output image, in pixels
-          gui->getExportPageSize(pageWidthPx, pageHeightPx);
-          adjPageWidthPx  = int(double(pageWidthPx)  * dpr);
-          adjPageHeightPx = int(double(pageHeightPx) * dpr);
-
-          bool  ls = getPageOrientation() == Landscape;
-          message = tr("%1 %2 (%3 of %4) from the range of %5, size(in pixels) W %6 x H %7, orientation %8, DPI %9")
-                       .arg(messageIntro)                    //1
-                       .arg(Gui::displayPageNum)             //2
-                       .arg(_pageCount)                      //3
-                       .arg(printPages.count())              //4
-                       .arg(pageRanges.join(" "))            //5
-                       .arg(adjPageWidthPx)                  //6
-                       .arg(adjPageHeightPx)                 //7
-                       .arg(ls ? "Landscape" : "Portrait")   //8
-                       .arg(int(resolution()));              //9
-          emit gui->messageSig(LOG_NOTICE,message);
-
-          // initiialize the image
-          QImage image(adjPageWidthPx, adjPageHeightPx, QImage::Format_ARGB32);
-          image.setDevicePixelRatio(dpr);
-
-          // set up the view - use unscaled page size
-          QRectF boundingRect(0.0, 0.0, int(pageWidthPx),int(pageHeightPx));
-          QRect bounding(0, 0, int(pageWidthPx),int(pageHeightPx));
-          gui->KexportView.scale(1.0,1.0);
-          gui->KexportView.setMinimumSize(int(pageWidthPx),int(pageHeightPx));
-          gui->KexportView.setMaximumSize(int(pageWidthPx),int(pageHeightPx));
-          gui->KexportView.setGeometry(bounding);
-          gui->KexportView.setSceneRect(boundingRect);
-          gui->KexportView.setRenderHints(
-                QPainter::Antialiasing |
-                QPainter::TextAntialiasing |
-                QPainter::SmoothPixmapTransform);
-          gui->KexportView.centerOn(boundingRect.center());
-          Gui::clearPage();
-
-          // paint to the image the scene we view
-          if (!exportPdfElements) {
-              // initialize painter with image
-              painter.begin(&image);
-              // clear the pixels of the image
-              image.fill(Qt::white);
-          }
-
-          // render this page
-          dpFlags.printing = true;
-          Gui::drawPage(dpFlags);
-          gui->KexportScene.setSceneRect(0.0,0.0,adjPageWidthPx,adjPageHeightPx);
-          gui->KexportScene.render(&painter);
-          Gui::clearPage();
-
-          if (exportPdfElements) {
-              // prepare pdfWriter to render next page
-              if(_pageCount < printPages.count()) {
-                  bool nextPage = true;
-                  pdfWriter.setPageLayout(getPageLayout(nextPage));
-                  pdfWriter.newPage();
-              }
-          } else {
-              // store the image and required page attributes
-              gui->getExportPageSize(pageWidthIn, pageHeightIn, Inches);
-              PdfPage pdfPage;
-              pdfPage.image       = image;
-              pdfPage.pageWidthIn  = pageWidthIn;
-              pdfPage.pageHeightIn = pageHeightIn;
-
-              // store pdfWriter next page layout
-              if(_pageCount < printPages.count()) {
-                  bool nextPage = true;
-                  pdfPage.pageLayout = getPageLayout(nextPage);
-              }
-
-              // store the rendered page
-              QMap<int, PdfPage>::iterator i = pages.find(Gui::displayPageNum);
-              if (i != pages.end())
-                  pages.erase(i);
-              pages.insert(Gui::displayPageNum,pdfPage);
-
-              // wrap up
-              painter.end();
-          }
-      } // end of step 1. generate page pixmaps
-
-      if (Preferences::modeGUI)
-          gui->m_progressDialog->setValue(printPages.count());
-
-      if (exportPdfElements) {
-          // wrap up paint to pdfWriter
-          painter.end();
-      } else {
-          // step 2. paint generated page pixmaps to the pdfWriter
+      if (i == 0)
           painter.begin(&pdfWriter);
+      else
+          pdfWriter.newPage();
 
-          if (Preferences::modeGUI)
-              gui->m_progressDialog->setRange(1,pages.count());
+      // set up the view - use unscaled page size
+      QRectF boundingRect(0.0, 0.0, int(pageWidthPx),int(pageHeightPx));
+      QRect bounding(0, 0, int(pageWidthPx),int(pageHeightPx));
+      gui->KexportView.scale(1.0,1.0);
+      gui->KexportView.setMinimumSize(int(pageWidthPx),int(pageHeightPx));
+      gui->KexportView.setMaximumSize(int(pageWidthPx),int(pageHeightPx));
+      gui->KexportView.setGeometry(bounding);
+      gui->KexportView.setSceneRect(boundingRect);
+      gui->KexportView.setRenderHints(
+            QPainter::Antialiasing |
+            QPainter::TextAntialiasing |
+            QPainter::SmoothPixmapTransform);
+      gui->KexportView.centerOn(boundingRect.center());
+      Gui::clearPage();
 
-          const QList keys = pages.keys();
-          for (int page : keys) {
-
-              message = tr("Step 2. Exporting pdf document page %1 of %2").arg(page).arg(pages.count());
-              emit gui->messageSig(LOG_INFO_STATUS,message);
-
-              if (Preferences::modeGUI) {
-                  gui->m_progressDialog->setLabelText(message);
-                  gui->m_progressDialog->setValue(page);
-                  QApplication::processEvents();
-              }
-
-              if (! Gui::exporting()) {
-                  painter.end();
-                  message = tr("Export to pdf terminated before completion. %2 pages of %3 processed%4.")
-                                .arg(page).arg(pages.count()).arg(Gui::elapsedTime(exportTimer.elapsed()));
-                  emit gui->messageSig(LOG_INFO_STATUS,message);
-                  if (Preferences::modeGUI) {
-                      QApplication::restoreOverrideCursor();
-                      gui->m_progressDialog->setBtnToClose();
-                      gui->m_progressDialog->setLabelText(message, true/*alert*/);
-                  }
-                  emit gui->setExportingSig(false);
-                  restoreCurrentPage();
-                  return;
-              }
-
-              // render this page's image to the pdfWriter
-              painter.drawImage(QRect(0,0,
-                                 int(pdfWriter.logicalDpiX()*pages[page].pageWidthIn),
-                                 int(pdfWriter.logicalDpiY()*pages[page].pageHeightIn)),
-                                 pages[page].image);
-
-              // prepare to render next page
-              if(page < pages.count()) {
-                  pdfWriter.setPageLayout(pages[page].pageLayout);
-                  pdfWriter.newPage();
-              }
-          }
-
-          if (Preferences::modeGUI)
-              gui->m_progressDialog->setValue(pages.count());
-
-          // wrap up paint to pdfWriter
-          pages.clear();
-          painter.end();
-      } // end of step 2. paint generated page pixmaps to the pdfWriter
+      // render this page
+      dpFlags.printing = true;
+      Gui::drawPage(dpFlags);
+      gui->KexportScene.setSceneRect(0.0,0.0,adjPageWidthPx,adjPageHeightPx);
+      if (exportPdfElements) {
+          gui->KexportScene.render(&painter);
+      } else {
+          QImage image(adjPageWidthPx, adjPageHeightPx, QImage::Format_RGB32);
+          image.setDevicePixelRatio(dpr);
+          image.fill(Qt::white);
+          QPainter imagePainter(&image);
+          gui->KexportScene.render(&imagePainter);
+          imagePainter.end();
+          gui->getExportPageSize(pageWidthIn, pageHeightIn, Inches);
+          painter.drawImage(QRect(0,0,
+                                  int(pdfWriter.logicalDpiX()*pageWidthIn),
+                                  int(pdfWriter.logicalDpiY()*pageHeightIn)),
+                            image);
+      }
+      Gui::clearPage();
   }
+
+  painter.end();
+  const bool written = pdfFile.commit();
+
+  if (Preferences::modeGUI)
+      gui->m_progressDialog->setValue(pageCount);
 
   // hide progress bar
   if (Preferences::modeGUI) {
@@ -1590,6 +1233,12 @@ void Gui::exportAsPdf()
 
   // return to whatever page we were viewing before printing
   restoreCurrentPage();
+
+  if (! written) {
+      message = tr("Cannot write %1:\n%2").arg(QDir::toNativeSeparators(fileName), pdfFile.errorString());
+      emit gui->messageSig(LOG_ERROR,message);
+      return;
+  }
 
   //display completion message
   if (Preferences::modeGUI) {
@@ -2810,7 +2459,7 @@ void Gui::ShowPrintDialog()
         Print(&Printer);
     }
 
-    clearWhiteBackgrounds();
+    ExportBackground::reset();
 }
 
 void Gui::TogglePdfExportPreview()
@@ -2866,7 +2515,7 @@ void Gui::TogglePrintPreview(ExportMode m)
 
     int rc = Preview.exec();
 
-    clearWhiteBackgrounds();
+    ExportBackground::reset();
 
     if (exportPdf) {
         emit gui->messageSig(LOG_STATUS, tr("PDF export preview result is %1")

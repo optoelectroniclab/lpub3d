@@ -44,6 +44,8 @@
 
 #include <QObject>
 #include <QGraphicsPixmapItem>
+#include <QPen>
+#include <QBrush>
 #include "metaitem.h"
 
 class BackgroundItem : public QGraphicsPixmapItem, public MetaItem   
@@ -58,7 +60,7 @@ public:
   PlacementType   parentRelativeType;
 
   // Export and print only: draw page / box (parts list, callout, BOM, submodel
-  // preview, rotate icon) backgrounds white. Never affects the page on screen.
+  // preview, rotate icon, part label) backgrounds white. Never affects the page on screen.
   static bool     exportWhitePage;
   static bool     exportWhiteBoxes;
 
@@ -81,8 +83,16 @@ public:
 
   int pageSizeP(int which);
 
+  // a pdf gets flat backgrounds and their border as shapes: smaller and sharp at every zoom
+  void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget = nullptr) override;
+
 private: 
   QGradient setGradient();
+  bool   flat   = false;   // no image or gradient
+  QRectF shape;
+  QPen   shapePen;
+  QBrush shapeBrush;
+  qreal  shapeRadius = 0;
 };
 
 class PlacementBackgroundItem : public BackgroundItem   

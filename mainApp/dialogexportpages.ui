@@ -188,35 +188,6 @@
        </widget>
       </item>
       <item>
-       <widget class="QGroupBox" name="groupBoxBackground">
-        <property name="title">
-         <string>Background</string>
-        </property>
-        <layout class="QVBoxLayout" name="verticalLayoutBackground">
-         <item>
-          <widget class="QCheckBox" name="checkBoxWhitePage">
-           <property name="toolTip">
-            <string>Use a white page instead of the page background, e.g. to save ink. The document is not changed.</string>
-           </property>
-           <property name="text">
-            <string>White page background</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QCheckBox" name="checkBoxWhiteBoxes">
-           <property name="toolTip">
-            <string>Use white instead of the background of parts lists, callouts, bill of materials, submodel previews and rotate icons. The document is not changed.</string>
-           </property>
-           <property name="text">
-            <string>White parts list and callout backgrounds</string>
-           </property>
-          </widget>
-         </item>
-        </layout>
-       </widget>
-      </item>
-      <item>
        <widget class="QGroupBox" name="groupBoxExportCache">
         <property name="sizePolicy">
          <sizepolicy hsizetype="MinimumExpanding" vsizetype="Preferred">

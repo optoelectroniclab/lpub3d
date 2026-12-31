@@ -379,6 +379,7 @@ void CsiAnnotationItem::setAnnotationStyle(QPainter *painter)
     /* BACKGROUND */
     QColor brushColor;
     BackgroundData backgroundData = background.value();
+    BackgroundItem::applyExportWhite(backgroundData, false/*isPage*/);
 
     switch(backgroundData.type) {
     case BackgroundData::BgColor:

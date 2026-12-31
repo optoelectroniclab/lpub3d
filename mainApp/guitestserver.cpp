@@ -66,6 +66,8 @@ void GuiTestServer::start()
                 settings.setValue(key, user.value(key));
         }
     }
+    // system dialogs cannot be operated by the test and would open on the desktop
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     new GuiTestServer(name);
 }
 

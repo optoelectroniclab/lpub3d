@@ -665,6 +665,7 @@ void Pli::setParts(
   if (bom && splitBom) {
 
       sortedKeys = tempParts.keys();
+      std::sort(sortedKeys.begin(), sortedKeys.end()); // equal parts always in the same order
 
       sortParts(tempParts, true);
 
@@ -2249,6 +2250,7 @@ int Pli::sortPli()
     }
 
     sortedKeys = parts.keys();
+    std::sort(sortedKeys.begin(), sortedKeys.end()); // equal parts always in the same order
     layouts.clear();
     overlaps.clear();
 
@@ -3621,7 +3623,7 @@ void PliBackgroundItem::paint(QPainter *painter, const QStyleOptionGraphicsItem 
     painter->setPen(pen);
     painter->setBrush(Qt::transparent);
     painter->drawRect(this->boundingRect());
-    QGraphicsPixmapItem::paint(painter,option,widget);
+    BackgroundItem::paint(painter,option,widget);
 }
 
 void PliBackgroundItem::contextMenuEvent(
@@ -4778,6 +4780,7 @@ void AnnotateTextItem::setAnnotationStyle(QPainter *painter)
     /* BACKGROUND */
     QColor brushColor;
     BackgroundData backgroundData = background.value();
+    BackgroundItem::applyExportWhite(backgroundData, false/*isPage*/);
 
     switch(backgroundData.type) {
     case BackgroundData::BgColor:

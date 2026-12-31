@@ -15,6 +15,8 @@
 #ifndef DIALOGEXPORTPAGES_H
 #define DIALOGEXPORTPAGES_H
 
+#include "exportbackground.h"
+
 #include <QDialog>
 #include <QEvent>
 
@@ -38,13 +40,10 @@ public:
   bool ignoreMixedPageSizesMsg();
   bool doNotShowPageProcessDlg();
   bool pdfPageImage();
-  bool whitePage();
-  bool whiteBoxes();
+  ExportBackground::Choice background();
   // true if the export draws instruction pages, i.e. has page backgrounds
   static bool hasPageBackground();
   // remembered separately for printing and for export files
-  static QString whitePageKey(bool print);
-  static QString whiteBoxesKey(bool print);
   int pageDisplayPause();
   void groupBoxPixelRatio(bool);
   qreal exportPixelRatio();
@@ -64,6 +63,7 @@ private slots:
 
 private:
   Ui::DialogExportPages *ui;
+  ExportBackground::Box *backgroundBox = nullptr;
   QAction *setLineEditResetAct;
   QString linePageRange;
   bool allPagesInRange;

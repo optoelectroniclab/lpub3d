@@ -59,6 +59,7 @@
 #include "csiitem.h"
 #include "stepparts.h"
 #include "maincolor.h"
+#include "pagecheck.h"
 #include "texteditdialog.h"
 #include "stickerparts.h"
 #include "blenderpreferences.h"
@@ -5005,6 +5006,13 @@ void Gui::createActions()
     lpub->actions.insert(importSetInventoryAct->objectName(), Action(QStringLiteral("File.Import.Set Inventory File"), importSetInventoryAct));
     connect(importSetInventoryAct, SIGNAL(triggered()), gui, SLOT(importInventory()));
 
+    QAction *checkPagesAct = new QAction(tr("Check Pages..."), gui);
+    checkPagesAct->setObjectName("checkPagesAct.1");
+    checkPagesAct->setStatusTip(tr("Find content that is cut off at the edge of a page or covers other content"));
+    checkPagesAct->setEnabled(false);
+    lpub->actions.insert(checkPagesAct->objectName(), Action(QStringLiteral("File.Check Pages"), checkPagesAct));
+    connect(checkPagesAct, &QAction::triggered, gui, []() { PageCheckWindow::checkAll(); });
+
     QAction *exportAsPdfPreviewAct = new QAction(QIcon(":/resources/pdf_print_preview.png"), tr("PDF Export Preview..."), gui);
     exportAsPdfPreviewAct->setObjectName("exportAsPdfPreviewAct.1");
     exportAsPdfPreviewAct->setShortcut(QStringLiteral("Alt+P"));
@@ -6656,6 +6664,7 @@ void Gui::enableActions()
   gui->getAct("printToFileAct.1")->setEnabled(true);
   gui->getAct("printToFilePreviewAct.1")->setEnabled(true);
   gui->getAct("exportAsPdfAct.1")->setEnabled(true);
+  gui->getAct("checkPagesAct.1")->setEnabled(true);
   gui->getAct("exportAsPdfPreviewAct.1")->setEnabled(true);
   gui->getAct("exportPngAct.1")->setEnabled(true);
   gui->getAct("exportJpgAct.1")->setEnabled(true);
@@ -6767,6 +6776,7 @@ void Gui::disableActions()
   gui->getAct("printToFileAct.1")->setEnabled(false);
   gui->getAct("exportAsPdfPreviewAct.1")->setEnabled(false);
   gui->getAct("exportAsPdfAct.1")->setEnabled(false);
+  gui->getAct("checkPagesAct.1")->setEnabled(false);
   gui->getAct("exportPngAct.1")->setEnabled(false);
   gui->getAct("exportJpgAct.1")->setEnabled(false);
   gui->getAct("exportBmpAct.1")->setEnabled(false);
@@ -6945,6 +6955,7 @@ void Gui::createMenus()
 
     fileMenu->addAction(gui->getAct("printToFilePreviewAct.1"));
     fileMenu->addAction(gui->getAct("printToFileAct.1"));
+    fileMenu->addAction(gui->getAct("checkPagesAct.1"));
     fileMenu->addAction(gui->getAct("exportAsPdfPreviewAct.1"));
     fileMenu->addAction(gui->getAct("exportAsPdfAct.1"));
     fileMenu->addSeparator();

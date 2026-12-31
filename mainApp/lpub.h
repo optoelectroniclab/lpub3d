@@ -565,7 +565,8 @@ public:
    * cancel. Afterwards the displayed page is drawn again. Returns true if all pages are complete.
    */
   bool renderPageImages(const QList<int> &pageNumbers, const QSize &size,
-                        const std::function<bool(int, const QImage &)> &finished);
+                        const std::function<bool(int, const QImage &)> &finished,
+                        const std::function<void(QGraphicsScene *, const QRectF &, int)> &inspect = nullptr);
 
   static bool continuousPageDialog(PageDirection d);
 

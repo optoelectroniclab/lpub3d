@@ -45,6 +45,7 @@
 #include "pagebackgrounditem.h"
 #include "dialogexportpages.h"
 #include "exportbackground.h"
+#include "pagecheck.h"
 #include "messageboxresizable.h"
 
 // Set to enable print/export trace logging
@@ -1124,6 +1125,8 @@ void Gui::exportAsPdf()
       QCoreApplication::processEvents();
   }
 
+  QList<PageProblem> problems;
+
   // each page is written when it is drawn, so only one page is kept in memory
   QPainter painter;
   for (int i = 0; i < pageCount; i++) {
@@ -1194,6 +1197,7 @@ void Gui::exportAsPdf()
       // render this page
       dpFlags.printing = true;
       Gui::drawPage(dpFlags);
+      problems << PageCheck::check(&gui->KexportScene, boundingRect, Gui::displayPageNum);
       gui->KexportScene.setSceneRect(0.0,0.0,adjPageWidthPx,adjPageHeightPx);
       if (exportPdfElements) {
           gui->KexportScene.render(&painter);
@@ -1268,6 +1272,9 @@ void Gui::exportAsPdf()
       box.setStandardButtons (QMessageBox::Yes | QMessageBox::No);
       box.setDefaultButton   (QMessageBox::Yes);
 
+      if (! problems.isEmpty())
+          message.append(tr("<br><br>Something is cut off or covered on the exported pages. The problems are listed in the window \"Check Pages\"."));
+
       QString title = "<b>" + tr ("Export to pdf completed.") + "</b>";
       QString text = tr ("%1<br><br>Do you want to open this document ?<br><br>%2")
                          .arg(message, QDir::toNativeSeparators(fileName));
@@ -1296,6 +1303,11 @@ void Gui::exportAsPdf()
       LogType logType = Preferences::modeGUI ? LOG_INFO_STATUS : LOG_INFO;
       emit gui->messageSig(logType, tr("Export to pdf completed! %1").arg(exportTime));
   }
+
+  for (const PageProblem &problem : problems)
+      emit gui->messageSig(LOG_INFO, tr("Page %1: %2").arg(problem.page).arg(problem.text));
+  if (Preferences::modeGUI && ! problems.isEmpty())
+      PageCheckWindow::showProblems(problems, pageCount);
 }
 
 QImage Gui::displayedPageImage(const QSize &size)
@@ -1314,7 +1326,8 @@ QImage Gui::displayedPageImage(const QSize &size)
 }
 
 bool Gui::renderPageImages(const QList<int> &pageNumbers, const QSize &size,
-                           const std::function<bool(int, const QImage &)> &finished)
+                           const std::function<bool(int, const QImage &)> &finished,
+                           const std::function<void(QGraphicsScene *, const QRectF &, int)> &inspect)
 {
   if (Gui::exporting() || Gui::ContinuousPage())
       return false;
@@ -1357,6 +1370,13 @@ bool Gui::renderPageImages(const QList<int> &pageNumbers, const QSize &size,
           break;
       }
       gui->KexportScene.setSceneRect(pageRect);
+      if (inspect)
+          inspect(&gui->KexportScene, pageRect, pageNumbers[i]);
+      if (! size.isValid()) {
+          Gui::clearPage();
+          complete = finished(i, QImage());
+          continue;
+      }
 
       // render at twice the size, the lines of the images are too thin otherwise
       const QSize target = pageRect.size().scaled(size, Qt::KeepAspectRatio).toSize();

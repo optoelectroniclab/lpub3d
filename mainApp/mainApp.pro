@@ -560,6 +560,7 @@ HEADERS += \
     imageoutline.h \
     partmarks.h \
     pageoverview.h \
+    pagecheck.h \
     pagecount.h \
     positionlock.h \
     stepcamera.h \
@@ -702,6 +703,7 @@ SOURCES += \
     imageoutline.cpp \
     partmarks.cpp \
     pageoverview.cpp \
+    pagecheck.cpp \
     pagecount.cpp \
     positionlock.cpp \
     stepcamera.cpp \

@@ -19,6 +19,10 @@
 #include <QMenu>
 #include <QAction>
 #include "resize.h"
+#include <QCursor>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
 #include "metaitem.h"
 #include "scaledialog.h"
 #include "step.h"
@@ -374,5 +378,57 @@ void InsertPixmapItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
   if (selectedAction == deleteAction) {
       deleteMeta(meta.here());
+  }
+}
+
+/* ---- cursor and handle symbols ---- */
+
+QCursor Grabber::cropCursor()
+{
+  // two angles that overlap, as on a cropping tool
+  const qreal scale = qApp->devicePixelRatio();
+  const int   size  = 32;
+  QPixmap pixmap(qRound(size * scale), qRound(size * scale));
+  pixmap.setDevicePixelRatio(scale);
+  pixmap.fill(Qt::transparent);
+  QPainterPath path;
+  path.moveTo(9, 3);
+  path.lineTo(9, 23);
+  path.lineTo(29, 23);
+  path.moveTo(3, 9);
+  path.lineTo(23, 9);
+  path.lineTo(23, 29);
+  QPainter painter(&pixmap);
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(QPen(Qt::white, 5.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+  painter.drawPath(path);
+  painter.setPen(QPen(Qt::black, 2.5, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+  painter.drawPath(path);
+  painter.end();
+  return QCursor(pixmap, size / 2, size / 2);
+}
+
+MoveHandle::MoveHandle(AbstractResize *moved, QGraphicsItem *parentGraphicsItem)
+  : Grabber(WhichMove, moved, parentGraphicsItem)
+{
+  setScreenSize(26.0);
+  setCursor(Qt::SizeAllCursor);
+}
+
+void MoveHandle::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *)
+{
+  const qreal r = rect().width() / 2 - 1;
+  painter->setRenderHint(QPainter::Antialiasing);
+  painter->setPen(QPen(Qt::black, 1.2));
+  painter->setBrush(Qt::white);
+  painter->drawEllipse(QPointF(), r, r);
+  painter->setBrush(Qt::black);
+  const qreal tip = r - 2.5, base = tip - 3.5;
+  for (int i = 0; i < 4; i++) {
+    painter->setPen(QPen(Qt::black, 1.6));
+    painter->drawLine(QPointF(), QPointF(0, -base));
+    painter->setPen(Qt::NoPen);
+    painter->drawPolygon(QPolygonF() << QPointF(0, -tip) << QPointF(-3.2, -base) << QPointF(3.2, -base));
+    painter->rotate(90);
   }
 }

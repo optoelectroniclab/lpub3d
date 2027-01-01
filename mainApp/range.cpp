@@ -686,6 +686,12 @@ void MultiStepStepBackgroundItem::hoverLeaveEvent(QGraphicsSceneHoverEvent *even
 
 void MultiStepStepBackgroundItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
 {
+    // the space between the assemblies belongs to the step group: dragging it moves the whole group
+    if (event->button() == Qt::LeftButton) {
+        event->ignore();
+        return;
+    }
+
     mouseIsDown = true;
     QGraphicsItem::mousePressEvent(event);
     update();

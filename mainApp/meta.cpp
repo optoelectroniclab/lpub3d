@@ -6574,6 +6574,7 @@ MultiStepMeta::MultiStepMeta() : BranchMeta()
   sep.setValue("black",DEFAULT_LINE_THICKNESS,DEFAULT_MARGINS);
   // subModelFont - default
   subModelFontColor.setValue("black");
+  stepOffset.setRange(-10.0f,10.0f);
   // freeform
   alloc.setValue(Vertical);
   pli.placement.setValue(LeftTopOutside,CsiType);
@@ -6620,6 +6621,7 @@ void MultiStepMeta::init(BranchMeta *parent, QString name)
   adjustOnItemOffset.init(this,"ADJUST_ON_ITEM_OFFSET");
   justifyYAxisOutsidePlacement.init(this,"JUSTIFY_Y_AXIS_OUTSIDE_PLACEMENT_MULTIPLE_RANGES");
   stepSize.init(this,"STEP_SIZE");
+  stepOffset.init(this,"STEP_OFFSET");
 
   begin.init(this,"BEGIN",  StepGroupBeginRc);
   divider.init(this,"DIVIDER",StepGroupDividerRc);

@@ -10,6 +10,7 @@
 #include <QEvent>
 #include <QKeyEvent>
 #include <QGraphicsItem>
+#include <QCursor>
 #include <QGraphicsView>
 #include <QLabel>
 #include <QLocalServer>
@@ -287,6 +288,16 @@ QString GuiTestServer::execute(const QStringList &request)
     if (command == "grab") {
         QWidget *widget = qobject_cast<QWidget *>(object(name));
         return widget && widget->grab().save(request.value(2)) ? "ok" : "error: no image";
+    }
+    if (command == "cursor") { // view, text of a tooltip, file: save the mouse cursor of this item
+        const QGraphicsView *view = qobject_cast<QGraphicsView *>(object(name));
+        if (!view || !view->scene())
+            return "error: no view";
+        const QList<QGraphicsItem *> items = view->scene()->items();
+        for (const QGraphicsItem *item : items)
+            if (item->isVisible() && item->toolTip().contains(request.value(2)))
+                return item->cursor().pixmap().save(request.value(3)) ? "ok" : "error: no picture";
+        return "error: no item";
     }
     if (command == "call" || command == "post")
         return invoke(request, command == "call");

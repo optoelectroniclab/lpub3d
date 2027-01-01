@@ -80,7 +80,10 @@ protected:
   bool isHovered;
   bool mouseIsDown;
 private:
-  Grabber *grabbers[4] = { nullptr, nullptr, nullptr, nullptr };
+  Grabber    *grabbers[4] = { nullptr, nullptr, nullptr, nullptr };
+  MoveHandle *moveHandle = nullptr;   // shown when the mouse is over the group, or with the grabbers
+  void placeMoveHandle(bool show);
+  void storePosition();
   QPointF  resizeAnchor;      // fixed corner while resizing, parent coordinates
   qreal    resizeScale = 1.0;
 };

@@ -35,6 +35,7 @@
 #include "meta.h"
 #include "metaitem.h"
 #include "resize.h"
+#include "stepdrag.h"
 
 #include "QsLog.h"
 
@@ -111,6 +112,7 @@ private:
   QRectF  imageRect();     // parent coordinates
   void    setPlace(const QRectF &from, const QRectF &to);
   static const int numEdges = 4;
+  StepDrag stepDrag;      // moves the step in a step group
   Grabber *edgeGrabbers[numEdges] = { nullptr, nullptr, nullptr, nullptr };
   QGraphicsRectItem *frame = nullptr; // the new frame while an edge is moved
   QRectF  frameRect;

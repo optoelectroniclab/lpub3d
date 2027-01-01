@@ -88,17 +88,33 @@ void MultiStepRangesBackgroundItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *
   mouseIsDown = false;
   QGraphicsItem::mouseReleaseEvent(event);
 
-  if (isSelected() && (flags() & QGraphicsItem::ItemIsMovable) && positionChanged) {
-    QPointF newPosition;
-    // back annotate the movement of the PLI into the LDraw file.
-    newPosition = pos() - position;
-    PlacementData placementData = meta->LPub.multiStep.placement.value();
-    placementData.offsets[0] += newPosition.x()/page->relativeToSize[0];
-    placementData.offsets[1] += newPosition.y()/page->relativeToSize[1];
-    meta->LPub.multiStep.placement.setValue(placementData);
+  if (isSelected() && (flags() & QGraphicsItem::ItemIsMovable) && positionChanged)
+    storePosition();
+}
 
-    changePlacementOffset(page->topOfSteps(),&meta->LPub.multiStep.placement,StepGroupType,true,false);
+/* back annotate the movement of the group into the LDraw file */
+void MultiStepRangesBackgroundItem::storePosition()
+{
+  const QPointF newPosition = pos() - position;
+  PlacementData placementData = meta->LPub.multiStep.placement.value();
+  placementData.offsets[0] += newPosition.x()/page->relativeToSize[0];
+  placementData.offsets[1] += newPosition.y()/page->relativeToSize[1];
+  meta->LPub.multiStep.placement.setValue(placementData);
+
+  changePlacementOffset(page->topOfSteps(),&meta->LPub.multiStep.placement,StepGroupType,true,false);
+}
+
+void MultiStepRangesBackgroundItem::placeMoveHandle(bool show)
+{
+  show &= bool(flags() & QGraphicsItem::ItemIsMovable);
+  if (!moveHandle) {
+    if (!show)
+      return;
+    moveHandle = new MoveHandle(this,this);
+    moveHandle->setToolTip(QObject::tr("Drag to move the whole step group"));
   }
+  moveHandle->setPos(rect().center().x(),rect().top());
+  moveHandle->setVisible(show);
 }
 
 /* ---- resize with grabbers in the corners, the opposite corner stays fixed ---- */
@@ -120,6 +136,7 @@ void MultiStepRangesBackgroundItem::placeGrabbers()
   for (QGraphicsItem *child : children)
     show |= child->isSelected() && dynamic_cast<CsiItem *>(child);
   show &= bool(flags() & QGraphicsItem::ItemIsMovable);
+  placeMoveHandle(show || isUnderMouse());
   if (!show && !grabbers[0])
     return;
 
@@ -152,12 +169,21 @@ void MultiStepRangesBackgroundItem::whichGrabber(int which)
   sizeChanged     = false;
   resizeScale     = 1.0;
   position        = pos();
+  if (which == MoveHandle::WhichMove)
+    return;
   setTransform(QTransform());
   resizeAnchor    = oppositeCorner(mapRectToParent(rect()),which);
 }
 
 void MultiStepRangesBackgroundItem::resize(QPointF grabbed)
 {
+  if (selectedGrabber == MoveHandle::WhichMove) {
+    setPos(position + grabbed);   // the distance
+    sizeChanged = true;
+    placeGrabbers();
+    return;
+  }
+
   const QSizeF size = rect().size();
   if (size.width() < 1.0 || size.height() < 1.0)
     return;
@@ -188,6 +214,11 @@ void MultiStepRangesBackgroundItem::change()
   if (!sizeChanged)
     return;
   sizeChanged = false;
+
+  if (selectedGrabber == MoveHandle::WhichMove) {
+    storePosition();
+    return;
+  }
 
   const QSizeF oldSize  = rect().size();
   const QSizeF wanted   = oldSize * resizeScale;
@@ -384,12 +415,14 @@ void MultiStepRangesBackgroundItem::autoSizeSteps(QGraphicsScene *scene)
 void MultiStepRangesBackgroundItem::hoverEnterEvent(QGraphicsSceneHoverEvent *event)
 {
     isHovered = !this->isSelected() && !mouseIsDown;
+    placeMoveHandle(true);
     QGraphicsItem::hoverEnterEvent(event);
 }
 
 void MultiStepRangesBackgroundItem::hoverLeaveEvent(QGraphicsSceneHoverEvent *event)
 {
     isHovered = false;
+    placeMoveHandle(grabbersVisible);
     QGraphicsItem::hoverLeaveEvent(event);
 }
 

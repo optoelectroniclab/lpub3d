@@ -51,6 +51,7 @@
 #include "viewsection.h"
 #include "submodelusage.h"
 #include "positionlock.h"
+#include "stepdrag.h"
 #include "submodelpages.h"
 #include "color.h"
 
@@ -168,6 +169,7 @@ Step::Step(
       adjustOnItemOffset           = _meta.LPub.multiStep.adjustOnItemOffset.value();
       justifyYAxisOutsidePlacement = _meta.LPub.multiStep.justifyYAxisOutsidePlacement.value();
       stepSize                     = _meta.LPub.multiStep.stepSize;
+      stepOffset                   = _meta.LPub.multiStep.stepOffset;
     } else {
       csiPlacement.margin          = _meta.LPub.assem.margin;
       csiPlacement.placement       = _meta.LPub.assem.placement;
@@ -3307,8 +3309,12 @@ void Step::addGraphicsItems(
   offsetX += loc[XX];
   offsetY += loc[YY];
 
-  if (parentRelativeType == StepGroupType)
+  if (parentRelativeType == StepGroupType) {
+      const QPoint moved = StepDrag::offset(this);
+      offsetX += moved.x();
+      offsetY += moved.y();
       PositionLock::apply(this, &csiPlacement, offsetX, offsetY);
+  }
 
   // Background Rectangle Item
   if (multiStep) {

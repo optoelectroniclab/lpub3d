@@ -1043,11 +1043,12 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 #endif
 
     PositionLock::addToMenu(menu,this);
+    StepDrag::addToMenu(menu,this);
 
     QAction *selectedAction            = menu.exec(event->screenPos());
 
     if ( ! selectedAction || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction) ||
-         StepCamera::trigger(selectedAction,this) || PartMarks::trigger(selectedAction) ) {
+         StepDrag::trigger(selectedAction,this) || StepCamera::trigger(selectedAction,this) || PartMarks::trigger(selectedAction) ) {
         return;
     }
 
@@ -1058,7 +1059,7 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     } else if (addStepPliAction && selectedAction == addStepPliAction) {
         setStepPliShow(topOfStep,bottomOfStep,&step->pli.pliMeta.show,true);
     } else if (selectedAction == addPrevStepAction) {
-        addPrevMultiStep(topOfSteps,bottomOfSteps);
+        StepCamera::addPrevStep(step,topOfSteps);
     } else if (selectedAction == addNextStepAction) {
         StepCamera::addNextSteps(lastStep,topOfSteps,bottomOfSteps,1);
     } else if (selectedAction == addNextStepsAction) {
@@ -1281,8 +1282,10 @@ void CsiItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
     QGraphicsItem::mousePressEvent(event);
     positionChanged = false;
     position = pos();
-    if (event->button() == Qt::LeftButton)
+    if (event->button() == Qt::LeftButton) {
         placeGrabbers();
+        stepDrag.begin(this);
+    }
 
     if ( event->button() == Qt::LeftButton ) {
         bool lineShown = false;
@@ -1297,6 +1300,11 @@ void CsiItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
 
 void CsiItem::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
 {
+    if (stepDrag.move(event->scenePos() - event->buttonDownScenePos(Qt::LeftButton),
+                      (event->screenPos() - event->buttonDownScreenPos(Qt::LeftButton)).manhattanLength())) {
+        placeGrabbers();
+        return;
+    }
     if (isSelected() && (flags() & QGraphicsItem::ItemIsMovable)) {
         QPoint delta(int(pos().x() - position.x() + 0.5),
                      int(pos().y() - position.y() + 0.5));
@@ -1335,6 +1343,9 @@ void CsiItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
     mouseIsDown = false;
 
     QGraphicsItem::mouseReleaseEvent(event);
+
+    if (event->button() == Qt::LeftButton && stepDrag.end())
+        return; // this item is deleted
 
     if (isSelected() && (flags() & QGraphicsItem::ItemIsMovable)) {
         if (positionChanged) {
@@ -1435,6 +1446,7 @@ void CsiItem::placeGrabbers()
             edgeGrabbers[i] = new Grabber(whichEdge[i], this, parentItem());
             edgeGrabbers[i]->setToolTip(tr("Drag to move only this edge, the assembly keeps its size"));
             edgeGrabbers[i]->setScreenSize();
+            edgeGrabbers[i]->setCursor(Grabber::cropCursor());
             if (!parentItem())
                 scene()->addItem(edgeGrabbers[i]);
         }

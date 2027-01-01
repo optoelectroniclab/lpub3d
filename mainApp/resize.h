@@ -120,6 +120,9 @@ class Grabber : public QGraphicsRectItem
       setRect(-pixels/2,-pixels/2,pixels,pixels);
     }
 
+    // crop symbol, for grabbers that cut off an image
+    static QCursor cropCursor();
+
     // resize cursor matching the grabber's position on the item
     static Qt::CursorShape resizeCursor(int which)
     {
@@ -166,6 +169,21 @@ class Grabber : public QGraphicsRectItem
             resized->change();
         }
     }
+};
+
+// A round handle with four arrows that moves what belongs to it. The item gets the distance from the
+// pressed point with resize(), and change() when the button is released.
+class MoveHandle : public Grabber
+{
+  public:
+    static const int WhichMove = -1;
+    MoveHandle(AbstractResize *moved, QGraphicsItem *parentGraphicsItem);
+  protected:
+    void mouseMoveEvent(QGraphicsSceneMouseEvent *event) override
+    {
+      resized->resize(event->scenePos() - event->buttonDownScenePos(Qt::LeftButton));
+    }
+    void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget) override;
 };
 
 class ResizeRect : public AbstractResize, public Placement

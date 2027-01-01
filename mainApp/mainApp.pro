@@ -566,6 +566,7 @@ HEADERS += \
     positionlock.h \
     stepcamera.h \
     stepnumbering.h \
+    stepdrag.h \
     maincolor.h \
     exportbackground.h \
     viewsection.h \
@@ -711,6 +712,7 @@ SOURCES += \
     positionlock.cpp \
     stepcamera.cpp \
     stepnumbering.cpp \
+    stepdrag.cpp \
     maincolor.cpp \
     exportbackground.cpp \
     viewsection.cpp \

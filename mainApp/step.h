@@ -76,6 +76,7 @@ class Step : public AbstractRangeElement
     RotateIconMeta        rotateIconMeta;
     RotateIconItem        rotateIcon;
     UnitsMeta             stepSize;
+    FloatPairMeta         stepOffset;     // in a step group, see stepdrag.h
     PlacementNum          stepNumber;
     NumberPlacementMeta   numberPlacemetMeta;
     RotStepMeta           rotStepMeta;

@@ -3767,6 +3767,7 @@ public:
   BoolMeta              justifyYAxisOutsidePlacement;
   RotateIconMeta        rotateIcon;
   UnitsMeta             stepSize;
+  FloatPairMeta         stepOffset;      // see stepdrag.h
   ShowSubModelMeta      subModel;
 
   MultiStepMeta();

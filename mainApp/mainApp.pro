@@ -568,6 +568,7 @@ HEADERS += \
     stepnumbering.h \
     stepdrag.h \
     maincolor.h \
+    covermodel.h \
     exportbackground.h \
     viewsection.h \
     stepparts.h \
@@ -714,6 +715,7 @@ SOURCES += \
     stepnumbering.cpp \
     stepdrag.cpp \
     maincolor.cpp \
+    covermodel.cpp \
     exportbackground.cpp \
     viewsection.cpp \
     plilayout.cpp \

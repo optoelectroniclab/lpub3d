@@ -59,6 +59,7 @@
 #include "camera.h"
 #include "partmarks.h"
 #include "stepcamera.h"
+#include "covermodel.h"
 #include "viewsection.h"
 #include "lc_qhtmldialog.h"
 #include "lc_partselectionwidget.h"
@@ -3192,9 +3193,11 @@ int Native::renderPli(
   NativeOptions *Options = nullptr;
   QString viewerStepKey;
   switch(pliType) {
-  case SUBMODEL:
-      Options  = lpub->currentStep->subModel.viewerOptions;
-      viewerStepKey = lpub->currentStep->subModel.viewerSubmodelKey;
+  case SUBMODEL: {
+      const SubModel &subModel = CoverModel::rendered() ? *CoverModel::rendered() : lpub->currentStep->subModel;
+      Options  = subModel.viewerOptions;
+      viewerStepKey = subModel.viewerSubmodelKey;
+  }
       break;
   case PART:
       Options  = lpub->currentStep->pli.viewerOptions;

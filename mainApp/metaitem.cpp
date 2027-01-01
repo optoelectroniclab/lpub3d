@@ -42,6 +42,7 @@
 #include <QMessageBox>
 #include <QInputDialog>
 
+#include "covermodel.h"
 #include "metaitem.h"
 #include "lpub.h"
 #include "range.h"
@@ -254,6 +255,10 @@ static int calloutTop(Where walk)
 
 int MetaItem::countInstances(Meta *meta, const QString &modelName, const QString &modelColour, const int countInstances)
 {
+  // the main model is not used by another model
+  if (meta->submodelStack.isEmpty())
+    return 1;
+
   bool countAtStep = countInstances == CountAtStep;
   bool countAtModel = countInstances == CountAtModel;
   bool countByColour = meta->LPub.countInstanceByColour.value();
@@ -482,6 +487,10 @@ int MetaItem::countInstances(Meta *meta, const QString &modelName, const QString
 
 int MetaItem::countInstancesInStep(Meta *meta, const QString &modelName) {
 
+  // the main model is not used by another model
+  if (meta->submodelStack.isEmpty())
+    return 1;
+
     int   numLines;
     Where walk(modelName,0);
 
@@ -671,6 +680,10 @@ int MetaItem::countInstancesInStep(Meta *meta, const QString &modelName) {
 }
 
 int MetaItem::countInstancesInModel(Meta *meta, const QString &modelName) {
+
+  // the main model is not used by another model
+  if (meta->submodelStack.isEmpty())
+    return 1;
 
   if (lpub->ldrawFile.isDisplayModel(modelName))
     return 0;
@@ -2783,40 +2796,43 @@ bool MetaItem::okToAppendCoverPage()
 
 void MetaItem::insertCoverPage()
 {
-  Rc rc;
-  QString line;
-  Meta content;
-  Where here(lpub->ldrawFile.topLevelFile(),0);
-  QString meta = "0 !LPUB INSERT COVER_PAGE FRONT";
-  int numLines = lpub->ldrawFile.size(here.modelName);
+  const QString modelName = lpub->ldrawFile.topLevelFile();
+  const int numLines = lpub->ldrawFile.size(modelName);
 
-  scanPastGlobal(here);                         //scan past headers and global
+  // the first step begins with one of these lines
+  static const QRegularExpression stepRx("^\\s*0\\s+(ROT)?STEP\\b");
+  static const QRegularExpression contentRx("^\\s*(?:[1-5]\\s|0\\s+!?LPUB\\s+(?:.*\\sBEGIN\\b|INSERT\\s|PART_)|0\\s+!LEOCAD\\s+(?:PIECE|GROUP|STEP)\\b|0\\s+(?:BUFEXCHG|GHOST|MLCAD)\\b)");
+  static const QRegularExpression localRx("^\\s*0\\s+!?LPUB\\s.*\\sLOCAL(?:\\s|$)");
 
-  beginMacro("InsertCoverPage");
-  for ( ; here < numLines; here++) {            //scan forward
-      line = lpub->ldrawFile.readLine(here.modelName,here.lineNumber);
-      rc = content.parse(line,here);
-
-      if (rc == StepRc    ||
-          rc == RotStepRc) {                    //check if line is 0 STEP
-          insertMeta(here,meta);                //STEP is there, so (insert) meta just before
+  // its settings have to stay in the first step, behind the cover page
+  QStringList settings;
+  QList<int> settingLines;
+  int position = 0;
+  bool isStep = false;
+  for ( ; position < numLines; position++) {
+      const QString line = lpub->ldrawFile.readLine(modelName,position);
+      if ((isStep = line.contains(stepRx)) || line.contains(contentRx))
           break;
-      } else if (rc == StepGroupBeginRc) {
-          insertMeta(here,meta);                //MULTI-STEP BEGIN is here, so (insert) meta just before
-          appendMeta(here,stepMetaCmd);         //then (append) step just after
-          break;
-      } else {                                  //NO STEP to start so...
-          QStringList tokens;                   //check for non-zero line
-          split(line,tokens);
-          bool token_1_5 = tokens.size() && tokens[0].size() == 1 &&
-               tokens[0] >= "1" && tokens[0] <= "5";
-          if (token_1_5) {                      //non-zero line detected so insert cover page here
-              insertMeta(here,meta);            //(insert) meta
-              appendMeta(here,stepMetaCmd);     //then (append) step just after
-              break;
-          }
+      if (line.contains(localRx)) {
+          settings << line;
+          settingLines.prepend(position);
       }
   }
+  if (position >= numLines)
+      return;
+
+  QStringList lines = QStringList("0 !LPUB INSERT COVER_PAGE FRONT") + CoverModel::lines();
+  if (!isStep) {
+      lines << QString(stepMetaCmd) << settings;
+  } else {
+      settingLines.clear();                     // the step without parts becomes the cover page
+  }
+
+  beginMacro("InsertCoverPage");
+  for (int i = 0; i < lines.size(); i++)
+      insertMeta(Where(modelName,position + i),lines[i]);
+  for (int line : settingLines)                 // from the last to the first
+      deleteMeta(Where(modelName,line));
   endMacro();
 }
 

@@ -26,6 +26,7 @@
  *
  ***************************************************************************/
 
+#include "covermodel.h"
 #include "pagebackgrounditem.h"
 #include <QAction>
 #include <QMenu>
@@ -187,6 +188,7 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
           changeImageAction          = lpub->getAct("changeImageAction.1");
           changeImageAction->setText(QObject::tr("Add Cover Page Image"));
           commonMenus.addAction(changeImageAction,menu,name);
+          CoverModel::addToMenu(menu,page);
       } else if (!page->meta.LPub.page.coverImage.display.value()) {
           displayImageAction         = lpub->getAct("displayImageAction.1");
           displayImageAction->setText(QObject::tr("Show Cover Page Image"));
@@ -240,7 +242,7 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
   QAction *selectedAction            = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction)) {
+  if (selectedAction == nullptr || CoverModel::trigger(selectedAction,page) || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction)) {
       return;
   }
 

@@ -30,6 +30,7 @@
 #include <QPixmap>
 #include <QBitmap>
 #include <QColor>
+#include "covermodel.h"
 #include "lgraphicsscene.h"
 #include "commonmenus.h"
 #include "callout.h"
@@ -2659,7 +2660,8 @@ int Gui::addCoverPageAttributes(
       // CoverImage (Front Cover) //~~~~~~~~~~~~~~~~
       if (displayCoverImage) {
           if (!page->meta.LPub.page.coverImage.file.value().isEmpty()) {
-              fileInfo.setFile(LPub::getFilePath(page->meta.LPub.page.coverImage.file.value()));
+              const QString coverFile = page->meta.LPub.page.coverImage.file.value();
+              fileInfo.setFile(CoverModel::isModel(coverFile) ? CoverModel::render(page) : LPub::getFilePath(coverFile));
               if (fileInfo.exists()) {
                   qreal picScale   = double(page->meta.LPub.page.coverImage.picScale.value());
                   QPixmap qpixmap;

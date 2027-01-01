@@ -187,6 +187,8 @@ class SubModel : public Placement {
     int  addSubModel (int, QGraphicsItem *);
     void placeCols(QList<QString> &);
     int  createSubModelImage(const QString &, QString &, QString &, QPixmap*);
+    /* creates the image as large as possible in this area in pixels, without adding it to the page */
+    bool renderToFit(Meta *meta, const QSizeF &area);
 
     void operator= (SubModel& from)
     {

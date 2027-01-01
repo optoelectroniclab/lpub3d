@@ -26,6 +26,7 @@
 #include <QTextStream>
 
 #include "submodelitem.h"
+#include <cmath>
 #include "detailimage.h"
 #include "submodelusage.h"
 #include "maincolor.h"
@@ -562,6 +563,66 @@ int SubModel::createSubModelImage(
   }
 
   return rc;
+}
+
+bool SubModel::renderToFit(Meta *_meta, const QSizeF &area)
+{
+    if (parts.isEmpty())
+        return false;
+    meta = _meta;
+    const QString key = parts.constBegin().key();
+    SubModelPart *part = parts.constBegin().value();
+
+    FloatMeta &pageScale = meta->LPub.subModel.modelScale;
+    const float oldScale = pageScale.value();
+    BoolMeta &pliPerStep = meta->LPub.multiStep.pli.perStep;   // uses the step, a page has none
+    const bool oldPerStep = pliPerStep.value();
+    pliPerStep.setValue(false);
+
+    const auto create = [&] (QPixmap &pixmap) {
+        pageScale.setValue(subModelMeta.modelScale.value());
+        if (createSubModelImage(key, part->type, part->color, &pixmap) != 0)
+            return false;
+        // the date of the file is compared with this model only, but all submodels are in the image
+        if (gui->isOlder(lpub->ldrawFile.subFileOrder(), QFileInfo(imageName).lastModified()))
+            return true;
+        QFile::remove(imageName);
+        return createSubModelImage(key, part->type, part->color, &pixmap) == 0;
+    };
+
+    // the size is not proportional to the scale because of the perspective, so the scale
+    // is searched between the largest one that fits and the smallest one that does not
+    float scale = 1.0f, fitting = 0.0f, tooLarge = 0.0f;
+    QPixmap pixmap;
+    const auto createScaled = [&] {
+        subModelMeta.modelScale.setValue(scale);
+        return create(pixmap) && !pixmap.isNull();
+    };
+    bool ok = false;
+    for (int i = 0; i < 12; i++) {
+        ok = createScaled();
+        if (!ok)
+            break;
+        const double fit = qMin(area.width() / pixmap.width(), area.height() / pixmap.height());
+        (fit >= 1.0 ? fitting : tooLarge) = scale;
+        if (fit >= 1.0 && fit < 1.04)
+            break;
+        double next = scale * qBound(0.2, fit * 0.98, 5.0);
+        if (fitting > 0.0f && tooLarge > 0.0f && (next <= fitting * 1.01 || next >= tooLarge * 0.99))
+            next = std::sqrt(double(fitting) * double(tooLarge));
+        // rounded, so that the image is found again the next time
+        next = std::floor(next * 10000.0) / 10000.0;
+        if (next < 0.0001 || qFuzzyCompare(float(next), scale))
+            break;
+        scale = float(next);
+    }
+    if (ok && fitting > 0.0f && scale != fitting) {
+        scale = fitting;
+        ok = createScaled();
+    }
+    pageScale.setValue(oldScale);
+    pliPerStep.setValue(oldPerStep);
+    return ok;
 }
 
 int SubModel::generateSubModelItem()

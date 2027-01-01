@@ -16,6 +16,9 @@
 #include <QGraphicsRectItem>
 #include <QGraphicsSceneContextMenuEvent>
 
+#include "covermodel.h"
+#include "lpub.h"
+#include "pairdialog.h"
 #include "pageattributepixmapitem.h"
 #include "commonmenus.h"
 #include "color.h"
@@ -296,6 +299,12 @@ void PageAttributePixmapItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *e
     commonMenus.addAction(stretchImageAction,menu,name);
   }
 
+  QAction *cameraAnglesAction = nullptr;
+  if (relativeType == PageCoverImageType && CoverModel::isModel(page->meta.LPub.page.coverImage.file.value())) {
+    cameraAnglesAction        = lpub->getAct("cameraAnglesAction.1");
+    commonMenus.addAction(cameraAnglesAction,menu,name);
+  }
+
   QAction *changeImageAction  = lpub->getAct("changeImageAction.1");
   commonMenus.addAction(changeImageAction,menu,name);
 
@@ -374,6 +383,15 @@ void PageAttributePixmapItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *e
                    &picScale,
                     0.01f,1,true, // step, append, checklocal
                     DoubleSpinScale);
+
+  } else if (selectedAction == cameraAnglesAction) {
+    // only for this page, not for the steps
+    CameraAnglesMeta &cameraAngles = page->meta.LPub.assem.cameraAngles;
+    CameraAnglesData data = cameraAngles.value();
+    if (CameraAnglesDialog::getCameraAngles(QObject::tr("%1 Camera Angles").arg(name),data,gui)) {
+      cameraAngles.setValue(data);
+      setMeta(topOfSteps,bottomOfSteps,&cameraAngles,true,1,true,false);
+    }
 
   } else if (selectedAction == changeImageAction) {
     changeImage(QObject::tr("Change %1").arg(name),

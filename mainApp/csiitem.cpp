@@ -36,6 +36,7 @@
 #include "ranges.h"
 #include "ranges_element.h"
 #include "callout.h"
+#include "calloutbackgrounditem.h"
 #include "csiitem.h"
 #include "detailimage.h"
 #include "viewsection.h"
@@ -1084,7 +1085,7 @@ void CsiItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
                         &step->csiStepMeta.cameraZFar,
                         1,allowLocal);
     } else if (selectedAction == cameraAnglesAction) {
-        if (StepCamera::groupSteps().contains(step)) {
+        if (StepCamera::groupSteps(step).contains(step)) {
             CameraAnglesData data = step->csiStepMeta.cameraAngles.value();
             if (CameraAnglesDialog::getCameraAngles(tr("%1 Camera Angles").arg(name), data, gui))
                 StepCamera::setGroupStep(step, data);
@@ -1465,6 +1466,8 @@ QVariant CsiItem::itemChange(GraphicsItemChange change, const QVariant &value)
     if (change == ItemSelectedHasChanged)
         if (MultiStepRangesBackgroundItem *group = dynamic_cast<MultiStepRangesBackgroundItem *>(parentItem()))
             group->placeGrabbers();
+        else if (CalloutBackgroundItem *group = dynamic_cast<CalloutBackgroundItem *>(parentItem()))
+            group->stepSelected();
     return ResizePixmapItem::itemChange(change, value);
 }
 

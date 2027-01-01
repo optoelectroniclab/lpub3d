@@ -146,6 +146,7 @@ Step::Step(
       pliPerStep                   = _meta.LPub.callout.pli.perStep.value();
       csiStepMeta                  = _meta.LPub.callout.csi;
       justifyStep                  = _meta.LPub.callout.justifyStep;
+      stepOffset                   = _meta.LPub.multiStep.stepOffset; // only used next to a step group
     } else if (multiStep) {
       csiStepMeta.fadeSteps        = _meta.LPub.multiStep.csi.fadeSteps;
       csiStepMeta.highlightStep    = _meta.LPub.multiStep.csi.highlightStep;
@@ -3314,6 +3315,10 @@ void Step::addGraphicsItems(
       offsetX += moved.x();
       offsetY += moved.y();
       PositionLock::apply(this, &csiPlacement, offsetX, offsetY);
+  } else if (StepDrag::isMovable(this)) {
+      const QPoint moved = StepDrag::offset(this);
+      offsetX += moved.x();
+      offsetY += moved.y();
   }
 
   // Background Rectangle Item

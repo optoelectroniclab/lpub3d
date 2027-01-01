@@ -7,6 +7,8 @@
 
 #include "joinedpages.h"
 
+#include <functional>
+
 #include <QGraphicsScene>
 
 #include "lpub.h"
@@ -72,7 +74,7 @@ PageItems pageItems()
             result.group = group;
             result.bounds |= group->mapRectToScene(group->rect());
         } else if (CalloutBackgroundItem *background = dynamic_cast<CalloutBackgroundItem *>(item)) {
-            if (JoinedPages::isJoined(background->callout)) {
+            if (background->callout->joined) {
                 result.joined << background;
                 result.bounds |= background->sceneBoundingRect();
             }
@@ -81,67 +83,108 @@ PageItems pageItems()
     return result;
 }
 
-void scaleSteps(const PageItems &items, qreal scale)
+using NewScale = std::function<qreal(qreal)>;
+
+/* change the scale of the steps of a group, a submodel can be a part of the model with the other group */
+void scaleGroup(const QList<Step *> &steps, bool onlyOwn, const NewScale &newScale)
 {
-    // the lines of the callouts are replaced, those of the steps may be added: from the last to the first
+    // lines may be added: from the last to the first
+    for (int i = steps.size() - 1; i >= 0; i--) {
+        FloatMeta meta = steps[i]->csiStepMeta.modelScale;
+        const Where here = meta.here(), top = steps[i]->topOfStep();
+        const bool own = here.modelName == top.modelName && here.lineNumber >= top.lineNumber &&
+                         here.lineNumber <= steps[i]->bottomOfStep().lineNumber;
+        if (onlyOwn && !own)
+            continue;
+        const float scale = float(qRound(newScale(qreal(meta.value())) * 10000.0) / 10000.0);
+        if (qAbs(scale - meta.value()) < 0.00005f)
+            continue;
+        meta.setValue(scale);
+        lpub->mi.setMetaOfStep(top, steps[i]->bottomOfStep(), &meta);
+    }
+}
+
+void scaleSteps(const PageItems &items, const NewScale &newScale)
+{
+    // the lines of the callouts are replaced, those of the steps may be added
     for (CalloutBackgroundItem *background : items.joined) {
         const Where top = background->callout->topOfCallout();
         const int bottom = background->callout->bottomOfCallout().lineNumber;
         FloatMeta meta = background->callout->meta.LPub.callout.csi.modelScale;
-        const QString line = QString("0 !LPUB CALLOUT ASSEM MODEL_SCALE %1").arg(qreal(meta.value()) * scale, 0, 'f', 4);
+        const QString line = QString("0 !LPUB CALLOUT ASSEM MODEL_SCALE %1").arg(newScale(qreal(meta.value())), 0, 'f', 4);
         for (int i = top.lineNumber; i <= bottom; i++) {
-            if (lpub->ldrawFile.readLine(top.modelName, i).contains("CALLOUT ASSEM MODEL_SCALE")) {
-                gui->replaceLine(Where(top.modelName, i), line);
+            const QString old = lpub->ldrawFile.readLine(top.modelName, i);
+            if (old.contains("CALLOUT ASSEM MODEL_SCALE")) {
+                if (old != line)
+                    gui->replaceLine(Where(top.modelName, i), line);
                 break;
             }
         }
+        const QList<Step *> steps = StepCamera::stepsOf(background->callout);
+        scaleGroup(steps, true, newScale);
     }
-    const QList<Step *> steps = StepCamera::groupSteps();
-    for (int i = steps.size() - 1; i >= 0; i--) {
-        FloatMeta meta = steps[i]->csiStepMeta.modelScale;
-        meta.setValue(float(qRound(qreal(meta.value()) * scale * 10000.0) / 10000.0));
-        lpub->mi.setMetaOfStep(steps[i]->topOfStep(), steps[i]->bottomOfStep(), &meta);
+    scaleGroup(StepCamera::groupSteps(), false, newScale);
+}
+
+QRectF pageArea()
+{
+    const QSizeF pageSize(lpub->pageSize(lpub->page.meta.LPub.page, XX), lpub->pageSize(lpub->page.meta.LPub.page, YY));
+    const qreal  border = 0.03 * qMin(pageSize.width(), pageSize.height());
+    return QRectF(QPointF(0, 0), pageSize).adjusted(border, border, -border, -border);
+}
+
+/* the part of the size of all groups that changes with the scale */
+QSizeF scalableSize(const PageItems &items)
+{
+    // groups below each other need the sum of the heights, groups side by side that of the widths
+    QSizeF size = items.group->steps()->scalableSize(0.0);
+    QRectF used = items.group->mapRectToScene(items.group->rect());
+    for (CalloutBackgroundItem *background : items.joined) {
+        const QSizeF add  = background->callout->scalableSize(0.7);
+        const QRectF rect = background->sceneBoundingRect();
+        const bool beside = rect.left() > used.right() - 0.1 * rect.width() || rect.right() < used.left() + 0.1 * rect.width();
+        size = beside ? QSizeF(size.width() + add.width(), qMax(size.height(), add.height()))
+                      : QSizeF(qMax(size.width(), add.width()), size.height() + add.height());
+        used |= rect;
+    }
+    return size;
+}
+
+/* everything in the middle of the page. The joined groups move with the step group. */
+void centrePage()
+{
+    for (int pass = 0; pass < 3; pass++) {
+        const PageItems items = pageItems();
+        if (!items.group)
+            return;
+        const QPointF distance = pageArea().center() - items.bounds.center();
+        if (qAbs(distance.x()) <= 1.5 && qAbs(distance.y()) <= 1.5)
+            break;
+        PositionLock::move(items.group, distance);
+        Gui::displayPageInMacro();
     }
 }
 
 /* everything on the page and in the middle of it */
 void fitPage()
 {
-    const QSizeF pageSize(lpub->pageSize(lpub->page.meta.LPub.page, XX), lpub->pageSize(lpub->page.meta.LPub.page, YY));
-    const qreal  border = 0.03 * qMin(pageSize.width(), pageSize.height());
-    const QRectF area   = QRectF(QPointF(0, 0), pageSize).adjusted(border, border, -border, -border);
-
     // numbers, parts lists and margins keep their size, so the scale is estimated again with the new sizes
     for (int pass = 0; pass < 6; pass++) {
         const PageItems items = pageItems();
         if (!items.group || items.joined.isEmpty())
             return;
-        const QSizeF space = area.size() - items.bounds.size();
+        const QSizeF space = pageArea().size() - items.bounds.size();
         if (space.width() >= 0 && space.height() >= 0)
             break;
-        QSizeF scalable = items.group->steps()->scalableSize(0.0);
-        for (CalloutBackgroundItem *background : items.joined) {
-            const QSizeF size = background->callout->scalableSize(0.7);
-            scalable = QSizeF(qMax(scalable.width(), size.width()), scalable.height() + size.height());
-        }
+        const QSizeF scalable = scalableSize(items);
         if (scalable.width() <= 0 || scalable.height() <= 0)
             break;
-        const qreal scale = 1.0 + qMin(0.0, qMin((space.width() - 2) / scalable.width(), (space.height() - 2) / scalable.height()));
-        scaleSteps(items, qBound(0.3, scale, 0.99));
+        const qreal scale = qBound(0.3, 1.0 + qMin((space.width()  - 2) / scalable.width(),
+                                                   (space.height() - 2) / scalable.height()), 0.99);
+        scaleSteps(items, [scale](qreal old) { return old * scale; });
         Gui::displayPageInMacro();
     }
-
-    // the callouts move with the step group
-    for (int pass = 0; pass < 3; pass++) {
-        const PageItems items = pageItems();
-        if (!items.group)
-            return;
-        const QPointF distance = area.center() - items.bounds.center();
-        if (qAbs(distance.x()) <= 1.5 && qAbs(distance.y()) <= 1.5)
-            break;
-        PositionLock::move(items.group, distance);
-        Gui::displayPageInMacro();
-    }
+    centrePage();
 }
 
 } // namespace
@@ -198,4 +241,140 @@ bool JoinedPages::isJoined(Callout *callout)
     const Where top = callout->topOfCallout();
     return !SubmodelPages::joinedSubmodels(lpub->ldrawFile.contents(top.modelName), top.lineNumber,
                                            callout->bottomOfCallout().lineNumber).isEmpty();
+}
+
+bool JoinedPages::hasJoined(QGraphicsScene *scene)
+{
+    const QList<QGraphicsItem *> items = scene ? scene->items() : QList<QGraphicsItem *>();
+    for (QGraphicsItem *item : items)
+        if (CalloutBackgroundItem *background = dynamic_cast<CalloutBackgroundItem *>(item))
+            if (background->callout->joined)
+                return true;
+    return false;
+}
+
+void JoinedPages::autoSize()
+{
+    PageItems items = pageItems();
+    if (!items.group || items.joined.isEmpty())
+        return;
+
+    // start with the smallest scale
+    QList<Step *> steps = StepCamera::groupSteps();
+    for (CalloutBackgroundItem *background : items.joined)
+        steps << StepCamera::stepsOf(background->callout);
+    qreal scale = 20.0, largest = 0.0;
+    for (Step *step : steps) {
+        scale   = qMin(scale, qreal(step->csiStepMeta.modelScale.value()));
+        largest = qMax(largest, qreal(step->csiStepMeta.modelScale.value()));
+    }
+    const auto space = [](const PageItems &items) {
+        const QSizeF left = pageArea().size() - items.bounds.size();
+        return qMin(left.width(), left.height());
+    };
+    const qreal first = space(items);
+    if (largest - scale < 0.0001 && first >= 0.0 && first <= 6.0)
+        return;     // no empty undo step
+
+    const auto rounded = [](qreal scale) { return qRound(qBound(0.01, scale, 20.0) * 10000.0) / 10000.0; };
+    const auto sameScale = [](qreal scale) {
+        scaleSteps(pageItems(), [scale](qreal) { return scale; });
+        Gui::displayPageInMacro();
+    };
+    gui->beginMacro("AutoSizeSteps");
+    // parts lists, numbers and margins keep their size: between the largest that fits and the smallest that does not
+    qreal fits = 0.0, tooLarge = 0.0;
+    scale = rounded(scale);
+    for (int pass = 0; pass < 10; pass++) {
+        sameScale(scale);
+        items = pageItems();
+        if (!items.group)
+            break;
+        const qreal left = space(items);
+        if (left >= 0.0)
+            fits = qMax(fits, scale);
+        else
+            tooLarge = tooLarge > 0.0 ? qMin(tooLarge, scale) : scale;
+        if ((left >= 0.0 && left <= 4.0) || (fits > 0.0 && tooLarge > 0.0 && tooLarge / fits < 1.004))
+            break;
+        const QSizeF change = pageArea().size() - items.bounds.size(), scalable = scalableSize(items);
+        qreal next = scale;
+        if (scalable.width() > 0.0 && scalable.height() > 0.0)
+            next *= 1.0 + qMin((change.width() - 2.0) / scalable.width(), (change.height() - 2.0) / scalable.height());
+        if (tooLarge > 0.0 && next >= tooLarge)
+            next = (fits + tooLarge) / 2.0;
+        if (next <= fits)
+            next = tooLarge > 0.0 ? (fits + tooLarge) / 2.0 : fits * 1.1;
+        next = rounded(next);
+        if (qAbs(next - scale) < 0.00005)
+            break;
+        scale = next;
+    }
+    if (fits > 0.0 && qAbs(fits - scale) > 0.00005)
+        sameScale(fits);
+    centrePage();
+    gui->endMacro();
+}
+
+void JoinedPages::useGroupStyle(Callout *callout, const Where &here)
+{
+    callout->joined = true;
+
+    const Where top = callout->topOfCallout();
+    const auto isSet = [&](LeafMeta &meta) {
+        const Where line = meta.here();
+        return line.modelName == top.modelName && line.lineNumber > top.lineNumber && line.lineNumber <= here.lineNumber;
+    };
+    // only the values, the settings keep their own commands
+    const auto margins = [&](MarginsMeta &to, MarginsMeta &from) {
+        if (!isSet(to))
+            to.setValuesInches(from.valueInches(XX), from.valueInches(YY));
+    };
+    const auto values = [&](auto &to, auto &from) {
+        if (!isSet(to)) {
+            auto value = from.value();
+            to.setValue(value);
+        }
+    };
+    const auto border = [&](BorderMeta &to, BorderData value) {
+        if (!isSet(to))
+            to.setValueInches(value);
+    };
+
+    CalloutMeta   &to   = callout->meta.LPub.callout;
+    MultiStepMeta &from = callout->meta.LPub.multiStep;
+
+    BackgroundData none;
+    none.type = BackgroundData::BgTransparent;
+    if (!isSet(to.background))
+        to.background.setValue(none);
+    BorderData noBorder;
+    noBorder.type      = BorderData::BdrNone;
+    noBorder.line      = BorderData::BdrLnNone;
+    noBorder.thickness = 0.0f;
+    noBorder.margin[0] = noBorder.margin[1] = 0.0f;
+    border(to.border, noBorder);
+
+    values(to.stepNum.font,           from.stepNum.font);
+    values(to.stepNum.color,          from.stepNum.color);
+    values(to.stepNum.placement,      from.stepNum.placement);
+    margins(to.stepNum.margin,        from.stepNum.margin);
+    values(to.csi.placement,          from.csi.placement);
+    margins(to.csi.margin,            from.csi.margin);
+    values(to.pli.placement,          from.pli.placement);
+    margins(to.pli.margin,            from.pli.margin);
+    values(to.pli.perStep,            from.pli.perStep);
+    values(to.subModel.placement,     from.subModel.placement);
+    margins(to.subModel.margin,       from.subModel.margin);
+    values(to.rotateIcon.placement,   from.rotateIcon.placement);
+    margins(to.rotateIcon.margin,     from.rotateIcon.margin);
+    border(to.rotateIcon.border,      from.rotateIcon.border.valueInches());
+    border(to.rotateIcon.arrow,       from.rotateIcon.arrow.valueInches());
+    values(to.rotateIcon.background,  from.rotateIcon.background);
+    values(to.sep,                    from.sep);
+    values(to.justifyStep,            from.justifyStep);
+
+    // the step of the page with this callout can be moved, this is not for the steps of the submodel
+    from.stepOffset.pop();
+    from.stepOffset.setValues(0.0f, 0.0f);
 }

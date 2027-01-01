@@ -36,6 +36,9 @@ class Step;
 class StepDrag
 {
 public:
+    /* the step is in a step group, or in the steps of another submodel next to it */
+    static bool isMovable(Step *step);
+
     /* how far this step is moved from its normal place, in pixels of the page */
     static QPoint offset(Step *step);
 

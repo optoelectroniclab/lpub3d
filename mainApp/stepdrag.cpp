@@ -63,6 +63,14 @@ bool belongsTo(QGraphicsItem *item, Step *step)
 
 } // namespace
 
+bool StepDrag::isMovable(Step *step)
+{
+    if (!step || !step->calledOut)
+        return step && step->multiStep;
+    Callout *callout = step->callout();
+    return callout && callout->joined;
+}
+
 QPoint StepDrag::offset(Step *step)
 {
     const QSizeF size = pageSize();
@@ -88,7 +96,7 @@ void StepDrag::begin(CsiItem *item)
     mStep = nullptr;
     mMoved = false;
     mItems.clear();
-    if (item->parentRelativeType != StepGroupType || !item->step || item->step->csiPlacement.placement.value().locked)
+    if (!isMovable(item->step) || item->step->csiPlacement.placement.value().locked)
         return;
     mStep = item->step;
     const QList<QGraphicsItem *> items = item->parentItem() ? item->parentItem()->childItems() : item->scene()->items();
@@ -129,7 +137,7 @@ bool StepDrag::end()
 
 void StepDrag::addToMenu(QMenu &menu, CsiItem *item)
 {
-    if (item->parentRelativeType != StepGroupType || !item->step || offset(item->step).isNull())
+    if (!isMovable(item->step) || offset(item->step).isNull())
         return;
     QAction *action = menu.addAction(QObject::tr("Reset Step Position"));
     action->setStatusTip(QObject::tr("Move this step back to its normal place in the step group"));

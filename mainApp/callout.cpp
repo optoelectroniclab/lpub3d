@@ -55,6 +55,7 @@ Callout::Callout(
   meta          = _meta;
   instances     = 1;
   shared        = false;
+  joined        = false;
   if (meta.LPub.callout.begin.mode != CalloutBeginMeta::Unassembled) {
     meta.LPub.callout.pli.perStep.setValue(false);
   }

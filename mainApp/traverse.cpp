@@ -33,6 +33,7 @@
 
 #include "lpub.h"
 #include "pageinput.h"
+#include "joinedpages.h"
 #include "pageoverview.h"
 #include "pagecount.h"
 #include "submodelusage.h"
@@ -1011,6 +1012,8 @@ int Gui::drawPage(
                             .arg(opts.current.lineNumber);
                     int buildModLevel = buildMod.state == BM_BEGIN ? getLevel(levelKey, BM_CURRENT) : opts.buildModLevel;
                     callout->meta.submodelStack << tos;
+                    if (joinedSubmodel)
+                        JoinedPages::useGroupStyle(callout,opts.current);
                     Meta saveMeta = callout->meta;
                     callout->meta.LPub.pli.constrain.resetToDefault();
 

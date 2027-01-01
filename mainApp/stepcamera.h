@@ -35,6 +35,7 @@ class CsiItem;
 class QAction;
 class QMenu;
 class Step;
+class Steps;
 
 namespace StepCamera
 {
@@ -43,8 +44,14 @@ namespace StepCamera
     /* true for orthographic: the projection of the step, or of the preferences if the step has none */
     bool isOrtho(BoolMeta &projection);
 
+    /* all steps of a step group or a callout, from first to last */
+    QList<Step *> stepsOf(Steps *group);
+
     /* the steps of the step group on the page, from first to last. Empty if there is no step group. */
     QList<Step *> groupSteps();
+
+    /* the steps of the group with this step, also if it is a submodel next to the step group of the page */
+    QList<Step *> groupSteps(Step *step);
 
     /* the step of the step group that starts at this line, or nullptr */
     Step *groupStep(const Where &topOfStep);

@@ -28,6 +28,7 @@
 #include "commonmenus.h"
 #include "lpub.h"
 #include "positionlock.h"
+#include "joinedpages.h"
 #include "csiitem.h"
 #include "stepcamera.h"
 
@@ -309,6 +310,12 @@ void MultiStepRangesBackgroundItem::autoSizeSteps(QGraphicsScene *scene)
   if (!group || steps.isEmpty())
     return;
 
+  // several groups: all steps on the page
+  if (JoinedPages::hasJoined(scene)) {
+    JoinedPages::autoSize();
+    return;
+  }
+
   // a frame that is larger than the page is reduced to the page
   const QRectF frame = group->mapRectToScene(group->rect());
   const QSizeF pageSize(lpub->pageSize(group->meta->LPub.page,XX),lpub->pageSize(group->meta->LPub.page,YY));
@@ -505,7 +512,9 @@ void MultiStepRangeBackgroundItem::contextMenuEvent(
   commonMenus.addAction(marginAction,menu,name);
 
   QAction *autoSizeAction     = menu.addAction(QIcon(":/resources/scale.png"),QObject::tr("Auto-Size Steps"));
-  autoSizeAction->setStatusTip(QObject::tr("Show all steps in the same scale, as large as possible in the frame of the step group"));
+  autoSizeAction->setStatusTip(JoinedPages::hasJoined(scene())
+    ? QObject::tr("Show all steps on this page in the same scale, as large as possible")
+    : QObject::tr("Show all steps in the same scale, as large as possible in the frame of the step group"));
 
   PositionLock::addToMenu(menu,parentItem());
 

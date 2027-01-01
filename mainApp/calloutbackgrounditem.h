@@ -68,6 +68,7 @@ public:
   }
 
   void placeGrabbers() override;
+  void stepSelected();          // an assembly was selected: a group of steps can also be resized then
   void whichGrabber(int which) override;
   void resize(QPointF grabbed) override;
   void change() override;
@@ -92,6 +93,10 @@ protected:
 
 private:
   void   storePlacement();
+  void   storePosition();       // after the item was moved
+  void   storeSize(qreal scale);  // after it was resized
+  void   placeMoveHandle(bool show);
+  MoveHandle *moveHandle = nullptr;   // only for a group of steps, see Callout::joined
 
   Grabber *grabbers[4];
   QSizeF   resizeBaseSize;

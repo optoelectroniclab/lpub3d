@@ -23,6 +23,8 @@
 #include <QString>
 
 class Callout;
+class QGraphicsScene;
+class Where;
 
 namespace JoinedPages
 {
@@ -36,6 +38,18 @@ namespace JoinedPages
 
     /* the same for the submodel of one callout */
     bool separate(Callout *callout);
+
+    /* All steps on the page in the same scale, as large as possible. The groups are centred together. */
+    void autoSize();
+
+    /* the page has several groups of steps */
+    bool hasJoined(QGraphicsScene *scene);
+
+    /*
+     * The steps in the callout look like those of the step group of the page: no border and background, and the same
+     * numbers, distances and separators. What is set between CALLOUT BEGIN and here is not changed.
+     */
+    void useGroupStyle(Callout *callout, const Where &here);
 
     /* true if the callout shows a submodel that is not used in its step */
     bool isJoined(Callout *callout);

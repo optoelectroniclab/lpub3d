@@ -61,6 +61,7 @@ class Callout : public Steps {
     int                    instances;
     PlacementNum           instanceCount;
     bool                   shared;
+    bool                   joined;      // the steps of a submodel next to the step group of the page, see joinedpages.h
 
     QList<Pointer *>            pointerList;                /* Pointers and pointer tips */
     QList<CalloutPointerItem *> graphicsCalloutPointerList; /* Pointer and pointer tips graphics */

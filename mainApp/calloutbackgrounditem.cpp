@@ -105,13 +105,20 @@ CalloutBackgroundItem::CalloutBackgroundItem(
   setData(ObjectId, CalloutBackgroundObj);
   setZValue(CALLOUTBACKGROUND_ZVALUE_DEFAULT);
   setAcceptHoverEvents(true);
+
+  if (callout->joined) {
+    // the same as the step group next to it
+    setShapeMode(QGraphicsPixmapItem::BoundingRectShape);   // it is transparent
+    setToolTip(QObject::tr("Steps Group [%1 x %2 px] - right-click to modify")
+                           .arg(_calloutRect.width()).arg(_calloutRect.height()));
+  }
 }
 
 void CalloutBackgroundItem::contextMenuEvent(
   QGraphicsSceneContextMenuEvent *event)
 {
   QMenu menu;
-  QString name = QObject::tr("Callout");
+  QString name = callout->joined ? QObject::tr("Step Group") : QObject::tr("Callout");
 
   QAction *placementAction     = lpub->getAct("placementAction.1");
   PlacementData placementData  = callout->meta.LPub.callout.placement.value();
@@ -134,17 +141,23 @@ void CalloutBackgroundItem::contextMenuEvent(
     } else {
       perStepAction            = lpub->getAct("partsListAction.1");
     }
-    commonMenus.addAction(perStepAction,menu,name);
+    commonMenus.addAction(perStepAction,menu,callout->joined ? QObject::tr("Step") : name);
   }
 
-  QAction *backgroundAction    = lpub->getAct("backgroundAction.1");
-  commonMenus.addAction(backgroundAction,menu,name);
+  // a group of steps has no background and no border
+  QAction *backgroundAction    = nullptr;
+  QAction *borderAction        = nullptr;
+  QAction *subModelColorAction = nullptr;
+  if (!callout->joined) {
+    backgroundAction           = lpub->getAct("backgroundAction.1");
+    commonMenus.addAction(backgroundAction,menu,name);
 
-  QAction *borderAction        = lpub->getAct("borderAction.1");
-  commonMenus.addAction(borderAction,menu,name);
+    borderAction               = lpub->getAct("borderAction.1");
+    commonMenus.addAction(borderAction,menu,name);
 
-  QAction *subModelColorAction = lpub->getAct("subModelColorAction.1");
-  commonMenus.addAction(subModelColorAction,menu,name);
+    subModelColorAction        = lpub->getAct("subModelColorAction.1");
+    commonMenus.addAction(subModelColorAction,menu,name);
+  }
 
   QAction *marginAction        = lpub->getAct("marginAction.1");
   commonMenus.addAction(marginAction,menu,name);
@@ -162,16 +175,22 @@ void CalloutBackgroundItem::contextMenuEvent(
     }
     commonMenus.addAction(rotateAction,menu);
   }
+  QAction *autoSizeAction      = nullptr;
   QAction *ownPageAction       = nullptr;
-  if (JoinedPages::isJoined(callout)) {
+  if (callout->joined) {
+    autoSizeAction             = menu.addAction(QIcon(":/resources/scale.png"),QObject::tr("Auto-Size Steps"));
+    autoSizeAction->setStatusTip(QObject::tr("Show all steps on this page in the same scale, as large as possible"));
     ownPageAction              = menu.addAction(QIcon(":/resources/unpackcallout.png"),QObject::tr("Move to Its Own Page"));
     ownPageAction->setStatusTip(QObject::tr("Show these building steps on their own page instead of together with the other steps"));
   } else {
     commonMenus.addAction(unCalloutAction,menu);
   }
 
-  QAction *addPointerAction    = lpub->getAct("addPointerAction.1");
-  commonMenus.addAction(addPointerAction,menu);
+  QAction *addPointerAction    = nullptr;
+  if (!callout->joined) {
+    addPointerAction           = lpub->getAct("addPointerAction.1");
+    commonMenus.addAction(addPointerAction,menu);
+  }
 
   SubmodelUsages::addToMenu(menu,callout->topOfCallout().modelName,
                             callout->topOfCallout().lineNumber,callout->bottomOfCallout().lineNumber);
@@ -240,6 +259,8 @@ void CalloutBackgroundItem::contextMenuEvent(
                   callout->bottomOfCallout(), 
                   &margin,false,0,false);
 
+  } else if (selectedAction == autoSizeAction) {
+    JoinedPages::autoSize();
   } else if (selectedAction == ownPageAction) {
     JoinedPages::separate(callout);
   } else if (selectedAction == unCalloutAction) {
@@ -330,46 +351,28 @@ void CalloutBackgroundItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
 
   QGraphicsPixmapItem::mouseReleaseEvent(event);
 
-  if (isSelected() && (flags() & QGraphicsItem::ItemIsMovable) && positionChanged) {
-    gui->beginMacro(QString("DragCallout"));
+  if (isSelected() && (flags() & QGraphicsItem::ItemIsMovable) && positionChanged)
+    storePosition();
+}
 
-    qreal dX = position.x() - pos().x();
-    qreal dY = position.y() - pos().y();
+/* the offset changes by the distance from the last position */
+void CalloutBackgroundItem::storePosition()
+{
+  const qreal dX = pos().x() - position.x();
+  const qreal dY = pos().y() - position.y();
 
+  gui->beginMacro(QString("DragCallout"));
+
+  if (qAbs(dX) > 0 || qAbs(dY) > 0) {
     PlacementData placementData = placement.value();
-
-    qreal saveOffsets[2];
-    saveOffsets[0] = placementData.offsets[0];
-    saveOffsets[1] = placementData.offsets[1];
-
-    if (qAbs(dX) > 0 || qAbs(dY) > 0) {
-
-//      Updates moved to CalloutBackgroundItem::mouseMoveEvent
-//      QPointF delta(position.x() - pos().x(),
-//                    position.y() - pos().y());
-//      QPoint deltaI(int(delta.x()+0.5),int(delta.y()+0.5));
-//      callout->updatePointers(deltaI);
-
-      qreal pW = lpub->pageSize(callout->meta.LPub.page, 0);
-      qreal pH = lpub->pageSize(callout->meta.LPub.page, 1);
-
-      qreal cW = dX/pW;
-      qreal cH = dY/pH;
-
-      if (placementData.relativeTo == CsiType) {
-        cW = dX/csiRect.width();
-        cH = dY/csiRect.height();
-      }
-
-      placementData.offsets[0] -= cW;
-      placementData.offsets[1] -= cH;
-
-      placement.setValue(placementData);
-      storePlacement();
-    }
-
-    gui->endMacro();
+    const bool byCsi = placementData.relativeTo == CsiType;
+    placementData.offsets[0] += dX / (byCsi ? csiRect.width()  : lpub->pageSize(callout->meta.LPub.page,0));
+    placementData.offsets[1] += dY / (byCsi ? csiRect.height() : lpub->pageSize(callout->meta.LPub.page,1));
+    placement.setValue(placementData);
+    storePlacement();
   }
+
+  gui->endMacro();
 }
 
 void CalloutBackgroundItem::storePlacement()
@@ -397,7 +400,14 @@ void CalloutBackgroundItem::placeGrabbers()
 {
   if (!scene())
     return;
-  const bool show = isSelected() && (flags() & QGraphicsItem::ItemIsMovable);
+  bool show = isSelected();
+  if (callout->joined) {
+    const QList<QGraphicsItem *> children = childItems();
+    for (QGraphicsItem *child : children)
+      show |= child->isSelected() && dynamic_cast<CsiItem *>(child);
+  }
+  show &= bool(flags() & QGraphicsItem::ItemIsMovable);
+  placeMoveHandle(show || isUnderMouse());
   if (!show && !grabbers[0])
     return;
   const QRectF  rect = mapRectToParent(boundingRect());
@@ -406,7 +416,7 @@ void CalloutBackgroundItem::placeGrabbers()
   for (int i = 0; i < 4; i++) {
     if (!grabbers[i]) {
       grabbers[i] = new Grabber(which[i],this,parentItem());
-      grabbers[i]->setToolTip(QObject::tr("Drag to resize the callout"));
+      grabbers[i]->setToolTip(callout->joined ? QObject::tr("Drag to resize the step group") : QObject::tr("Drag to resize the callout"));
       grabbers[i]->setScreenSize();
       if (!parentItem())
         scene()->addItem(grabbers[i]);
@@ -415,6 +425,26 @@ void CalloutBackgroundItem::placeGrabbers()
     grabbers[i]->setVisible(show);
   }
   grabbersVisible = show;
+}
+
+void CalloutBackgroundItem::stepSelected()
+{
+  if (callout->joined)
+    placeGrabbers();
+}
+
+void CalloutBackgroundItem::placeMoveHandle(bool show)
+{
+  show &= callout->joined && (flags() & QGraphicsItem::ItemIsMovable);
+  if (!moveHandle) {
+    if (!show)
+      return;
+    moveHandle = new MoveHandle(this,this);
+    moveHandle->setToolTip(QObject::tr("Drag to move the whole step group"));
+  }
+  const QRectF rect = boundingRect();
+  moveHandle->setPos(rect.center().x(),rect.top());
+  moveHandle->setVisible(show);
 }
 
 QVariant CalloutBackgroundItem::itemChange(GraphicsItemChange change, const QVariant &value)
@@ -430,6 +460,8 @@ void CalloutBackgroundItem::whichGrabber(int which)
   sizeChanged     = false;
   resizeScale     = 1.0;
   position        = pos();
+  if (which == MoveHandle::WhichMove)
+    return;
   resizeBaseSize  = boundingRect().size();
   setTransform(QTransform());
   const QRectF rect = mapRectToParent(boundingRect());
@@ -440,6 +472,13 @@ void CalloutBackgroundItem::whichGrabber(int which)
 
 void CalloutBackgroundItem::resize(QPointF grabbed)
 {
+  if (selectedGrabber == MoveHandle::WhichMove) {
+    QGraphicsPixmapItem::setPos(position + grabbed);   // the distance
+    sizeChanged = true;
+    placeGrabbers();
+    return;
+  }
+
   const qreal w0 = resizeBaseSize.width();
   const qreal h0 = resizeBaseSize.height();
   if (w0 < 1.0 || h0 < 1.0)
@@ -465,6 +504,12 @@ void CalloutBackgroundItem::change()
     return;
   sizeChanged = false;
 
+  if (selectedGrabber == MoveHandle::WhichMove) {
+    // the step group is centred together with this group, but only this one is moved
+    PositionLock::dragWithoutOthers(scene(),this,[this]() { storePosition(); });
+    return;
+  }
+
   // scale of the images that makes the callout fit into the new rectangle
   const QSizeF scalable = callout->scalableSize(0.7); // texts and borders of the parts list are not scaled
   qreal scale = 1.0;
@@ -480,6 +525,23 @@ void CalloutBackgroundItem::change()
     return;
   }
 
+  if (callout->joined) {
+    // the step group is centred together with this group, but it keeps its position, and this one its fixed corner
+    const QSizeF newSize = resizeBaseSize + scalable * (scale - 1.0);
+    const bool left = selectedGrabber == TopLeftOutsideCorner || selectedGrabber == BottomLeftOutsideCorner;
+    const bool top  = selectedGrabber == TopLeftOutsideCorner || selectedGrabber == TopRightOutsideCorner;
+    setTransform(QTransform());
+    QGraphicsPixmapItem::setPos(resizeAnchor - QPointF(left ? newSize.width() : 0, top ? newSize.height() : 0));
+    PositionLock::dragWithoutOthers(scene(),this,[this,scale]() { storeSize(scale); });
+  } else {
+    storeSize(scale);
+  }
+}
+
+/* the images are scaled, the corner opposite to the grabber stays where it is */
+void CalloutBackgroundItem::storeSize(qreal scale)
+{
+  const QSizeF scalable = callout->scalableSize(0.7);
   const QSizeF newSize = resizeBaseSize + scalable * (scale - 1.0);
   const bool left = selectedGrabber == TopLeftOutsideCorner || selectedGrabber == BottomLeftOutsideCorner;
   const bool top  = selectedGrabber == TopLeftOutsideCorner || selectedGrabber == TopRightOutsideCorner;
@@ -542,12 +604,14 @@ void CalloutBackgroundItem::change()
 void CalloutBackgroundItem::hoverEnterEvent(QGraphicsSceneHoverEvent *event)
 {
   isHovered = !this->isSelected() && !mouseIsDown;
+  placeMoveHandle(true);
   QGraphicsItem::hoverEnterEvent(event);
 }
 
 void CalloutBackgroundItem::hoverLeaveEvent(QGraphicsSceneHoverEvent *event)
 {
   isHovered = false;
+  placeMoveHandle(grabbersVisible);
   QGraphicsItem::hoverLeaveEvent(event);
 }
 

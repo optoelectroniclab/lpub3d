@@ -369,12 +369,10 @@ void StepCamera::addPrevStep(Step *firstStep, const Where &topOfSteps)
     gui->endMacro();
 }
 
-QList<Step *> StepCamera::groupSteps()
+QList<Step *> StepCamera::stepsOf(Steps *group)
 {
     QList<Step *> steps;
-    if (lpub->page.relativeType != StepGroupType)
-        return steps;
-    for (AbstractStepsElement *element : lpub->page.list) {
+    for (AbstractStepsElement *element : group->list) {
         Range *range = dynamic_cast<Range *>(element);
         if (!range)
             continue;
@@ -383,6 +381,17 @@ QList<Step *> StepCamera::groupSteps()
                 steps << step;
     }
     return steps;
+}
+
+QList<Step *> StepCamera::groupSteps()
+{
+    return lpub->page.relativeType == StepGroupType ? stepsOf(&lpub->page) : QList<Step *>();
+}
+
+QList<Step *> StepCamera::groupSteps(Step *step)
+{
+    Callout *callout = step && step->calledOut ? step->callout() : nullptr;
+    return callout && callout->joined ? stepsOf(callout) : groupSteps();
 }
 
 Step *StepCamera::groupStep(const Where &topOfStep)
@@ -396,7 +405,7 @@ Step *StepCamera::groupStep(const Where &topOfStep)
 
 StepCamera::Scope StepCamera::askScope(Step *step, const CameraAnglesData &data)
 {
-    const QList<Step *> steps = groupSteps();
+    const QList<Step *> steps = groupSteps(step);
     if (!steps.contains(step))
         return OnlyThisStep;
     bool others = false;
@@ -416,14 +425,14 @@ StepCamera::Scope StepCamera::askScope(Step *step, const CameraAnglesData &data)
 
 void StepCamera::setStepsAfter(Step *step, const CameraAnglesData &data)
 {
-    const QList<Step *> steps = groupSteps();
+    const QList<Step *> steps = groupSteps(step);
     for (int i = steps.size() - 1; i > steps.indexOf(step); i--)
         setStep(steps[i], data);
 }
 
 void StepCamera::setStepsBefore(Step *step, const CameraAnglesData &data)
 {
-    const QList<Step *> steps = groupSteps();
+    const QList<Step *> steps = groupSteps(step);
     for (int i = steps.indexOf(step) - 1; i >= 0; i--)
         setStep(steps[i], data);
 }
@@ -445,7 +454,7 @@ void StepCamera::setGroupStep(Step *step, const CameraAnglesData &data)
 void StepCamera::setView(CsiItem *item, const CameraAnglesData *angles, const QStringList *section)
 {
     Step *step = item->step;
-    const bool group = groupSteps().contains(step);
+    const bool group = groupSteps(step).contains(step);
     const Scope scope = angles && group ? askScope(step, *angles) : OnlyThisStep;
     if (scope == Cancelled)
         return;
@@ -511,7 +520,7 @@ void StepCamera::addToMenu(QMenu &menu, CsiItem *item)
         whole->setProperty(CameraProperty, int(WholeAssembly));
     }
 
-    const QList<Step *> steps = groupSteps();
+    const QList<Step *> steps = groupSteps(step);
     bool different = false;
     for (Step *other : steps)
         different |= isOrtho(other->csiStepMeta.isOrtho) != ortho;
@@ -537,7 +546,7 @@ bool StepCamera::trigger(QAction *action, CsiItem *item)
         setView(item, nullptr, &none);
     } else if (type == GroupProjection) {
         const bool individual = hasProjection(step), ortho = isOrtho(step->csiStepMeta.isOrtho);
-        const QList<Step *> steps = groupSteps();
+        const QList<Step *> steps = groupSteps(step);
         gui->beginMacro("CameraProjection");
         for (int i = steps.size() - 1; i >= 0; i--)     // the lines above keep their numbers
             setProjection(steps[i], individual, ortho);
@@ -549,7 +558,7 @@ bool StepCamera::trigger(QAction *action, CsiItem *item)
         gui->beginMacro("CameraProjection");
         setProjection(step, individual, type == Orthographic);
         gui->endMacro();
-    } else if (groupSteps().contains(step)) {
+    } else if (groupSteps(step).contains(step)) {
         setGroupStep(step, copiedAngles);
     } else if (!sameAngles(step->csiStepMeta.cameraAngles.value(), copiedAngles)) {
         item->storeCameraAngles(withAngles(step, copiedAngles));

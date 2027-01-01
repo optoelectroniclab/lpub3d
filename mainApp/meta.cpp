@@ -5692,12 +5692,15 @@ RotateIconMeta::RotateIconMeta() : BranchMeta()
   borderData.margin[0] = DEFAULT_MARGIN;
   borderData.margin[1] = DEFAULT_MARGIN;
   border.setValueInches(borderData);
-  background.setValue(BackgroundData::BgTransparent);
+  BackgroundData backgroundData;
+  backgroundData.type = BackgroundData::BgColor;
+  backgroundData.string = "White";
+  background.setValue(backgroundData);
   margin.setValuesInches(0.0f,0.0f);
   BorderData arrowData;
   arrowData.type = BorderData::BdrSquare;
   arrowData.line = BorderData::BdrLnSolid;
-  arrowData.color = "Blue";
+  arrowData.color = "Black";
   arrowData.thickness = DEFAULT_LINE_THICKNESS;
   arrowData.margin[0] = DEFAULT_MARGIN;
   arrowData.margin[1] = DEFAULT_MARGIN;

@@ -1013,78 +1013,76 @@ int MetaItem::removeLastStep(
 // BEGIN PART STEP PART STEP                 PART STEP END PART (EOF|STEP)
 // BEGIN PART STEP PART STEP (END)   (BEGIN) PART STEP xxx PART     (STEP) (END)
 
-void MetaItem::addPrevMultiStep(
-  const Where &topOfStepsIn,
-  const Where &bottomOfStepsIn)
+bool MetaItem::addPrevMultiStep(
+  const Where &topOfPrev,     // first line of the previous step
+  const Where &bottomOfPrev)  // its STEP
 {
-  Rc rc1;
+  static const QRegularExpression border("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+(BEGIN|END|DIVIDER)\\b");
+  static const QRegularExpression part("^\\s*[1-5]\\s");
+  const QString modelName = bottomOfPrev.modelName;
+  const int size = lpub->ldrawFile.size(modelName);
 
-  bool  firstChange = true;
-  bool  partsAdded;
-  Where topOfSteps = topOfStepsIn;
-  Where bottomOfSteps = bottomOfStepsIn;
+  // the end of the group of the previous step, and the begin of the group on this page
 
-  Where walk = topOfSteps + 1;
-  rc1 = scanForward(walk,StepMask|StepGroupMask,partsAdded);
-
-    //                           TOS  end begin                BOR
-    // STEP BEGIN PART STEP PART STEP END BEGIN PART STEP PART STEP END
-
-  Where begin;
-
-  if (rc1 == StepGroupEndRc) {                        // END
-    beginMacro("AddPreviousStep");
-    firstChange = false;
-
-    Where prevTopOfSteps = topOfSteps-1;
-    scanBackward(prevTopOfSteps,StepGroupBeginMask);
-    --prevTopOfSteps;
-    scanBackward(prevTopOfSteps,StepMask);
-    int removed = removeLastStep(prevTopOfSteps,topOfSteps); // shift by removal count
-    topOfSteps.lineNumber += removed + 1;
-    bottomOfSteps.lineNumber += removed;
-    walk = topOfSteps + 1;                            // skip past
-    rc1 = scanForwardStepGroup(walk, partsAdded);
+  int endOfPrevGroup = -1, beginOfGroup = -1;
+  for (int i = bottomOfPrev.lineNumber + 1; i < size; i++) {
+    const QString line = lpub->ldrawFile.readLine(modelName,i);
+    if (line.contains(part))
+      break;
+    const QString type = border.match(line).captured(1);
+    if (type == "END")
+      endOfPrevGroup = i;
+    else if (type == "BEGIN")
+      beginOfGroup = i;
   }
 
-  // if I'm the first step of an existing step group
+  // the begin of the group of the previous step, if it is the first step there
 
-  if (rc1 == StepGroupBeginRc) {                       // BEGIN
-    begin = walk++;                                    // remember
-    rc1 = scanForward(walk,StepMask,partsAdded);       // next?
+  int beginOfPrevGroup = -1, divider = -1;
+  for (int i = topOfPrev.lineNumber; i < bottomOfPrev.lineNumber; i++) {
+    const QString line = lpub->ldrawFile.readLine(modelName,i);
+    if (line.contains(part))
+      break;
+    const QString type = border.match(line).captured(1);
+    if (type == "BEGIN")
+      beginOfPrevGroup = i;
+    else if (type == "DIVIDER")
+      divider = i;
   }
 
-  //           PREV           TOS  begin                BOR
-  // STEP PART STEP END       PART STEP BEGIN PART STEP PART STEP END
-  // STEP PART STEP END BEGIN PART STEP       PART STEP PART STEP END
+  beginMacro("AddPreviousStep");
 
-  if (firstChange)
-    beginMacro("AddPreviousStep2");
+  // from bottom to top, so the lines above keep their numbers
 
-  // Handle end of step/group
-  if (rc1 == EndOfFileRc && partsAdded)
-    insertMeta(walk,stepMetaCmd);
-
-  if (begin.lineNumber == 0)
+  if (beginOfGroup < 0) {
+    bool partsAdded;
+    Where walk = bottomOfPrev + 1;
+    if (scanForward(walk,StepMask,partsAdded) == EndOfFileRc && partsAdded)
+      insertMeta(walk,stepMetaCmd);
     appendMeta(walk,stepGroupEndMetaCmd);
-
-  Where prevStep = topOfSteps - 1;
-  scanBackward(prevStep,StepMask);
-
-  if (begin.lineNumber) {
-    deleteMeta(begin);
-
-    Where end = prevStep+1;
-    rc1 = scanForwardStepGroup(end);
-    prevStep.lineNumber += rc1 == StepGroupEndRc;
+  } else {
+    deleteMeta(Where(modelName,beginOfGroup));
   }
+  if (endOfPrevGroup >= 0)
+    deleteMeta(Where(modelName,endOfPrevGroup));
 
-  appendMeta(prevStep,stepGroupBeginMetaCmd);
-  ++prevStep;
-  movePageToBeginOfStepGroup(prevStep);
-
-//  Gui::displayPageNum--;
+  if (beginOfPrevGroup < 0) {
+    if (divider >= 0)
+      deleteMeta(Where(modelName,divider));
+    Where walk(modelName,qMax(0,topOfPrev.lineNumber - 1));
+    if (topOfPrev.lineNumber == 0)
+      scanPastGlobal(walk);
+    appendMeta(walk,stepGroupBeginMetaCmd);
+    if (endOfPrevGroup >= 0) {
+      appendMeta(walk,stepGroupEndMetaCmd);               // the other steps of the previous group
+      ++walk;
+    }
+    movePageToBeginOfStepGroup(++walk);
+  }
   endMacro();
+
+  // the previous step was alone on its page
+  return endOfPrevGroup < 0 || beginOfPrevGroup >= 0;
 }
 
 void MetaItem::movePageToBeginOfStepGroup(

@@ -142,20 +142,84 @@ void setSection(Step *step, const QStringList &values)
         lpub->mi.setMetaOfStep(top, bottomOfSettings(step), &section);
 }
 
-/* the settings of a step in a step group, these are not the settings of a single step */
-QStringList groupStepLines(Step *step)
+/*
+ * The camera, the size and the frame of an assembly as lines for a step in a step group.
+ * The settings are those of a step, a single step (ASSEM) or a step group (MULTI_STEP ASSEM).
+ */
+template <class Settings>
+QStringList groupStepLines(Settings &settings)
 {
     CameraAnglesMeta angles = lpub->page.meta.LPub.multiStep.csi.cameraAngles;
-    angles.setValue(step->csiStepMeta.cameraAngles.value());
+    angles.setValue(settings.cameraAngles.value());
     FloatMeta scale = lpub->page.meta.LPub.multiStep.csi.modelScale;
-    scale.setValue(step->csiStepMeta.modelScale.value());
+    scale.setValue(settings.modelScale.value());
     QStringList lines = { angles.format(true/*local*/, false/*global*/), scale.format(true/*local*/, false/*global*/) };
-    if (isDefined(step->csiStepMeta.isOrtho)) {
+    if (isDefined(settings.isOrtho)) {
         BoolMeta projection = lpub->page.meta.LPub.multiStep.csi.isOrtho;
-        projection.setValue(step->csiStepMeta.isOrtho.value());
+        projection.setValue(settings.isOrtho.value());
         lines << projection.format(true/*local*/, false/*global*/);
     }
+    if (ViewSection(settings.viewSection.value()).isValid()) {
+        StringListMeta section = lpub->page.meta.LPub.multiStep.csi.viewSection;
+        section.setValue(settings.viewSection.value(), true/*nodelim*/);
+        lines << section.format(true/*local*/, false/*global*/).trimmed();
+    }
     return lines;
+}
+
+/* the settings that the step between two lines has now, where it is not on this page yet */
+QStringList ownStepLines(const QString &modelName, int first, int last)
+{
+    static const QRegularExpression setting("^\\s*0\\s+!?LPUB\\s+(MULTI_STEP\\s+)?ASSEM\\s");
+    static const QRegularExpression group("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+(BEGIN|END)\\b");
+
+    // in a step group if the next border of a group is its end
+    bool inGroup = false;
+    for (int i = first; i < lpub->ldrawFile.size(modelName); i++) {
+        const QRegularExpressionMatch match = group.match(lpub->ldrawFile.readLine(modelName, i));
+        if (match.hasMatch()) {
+            inGroup = match.captured(1) == QLatin1String("END") || i <= last;
+            // the end of the group before this step
+            if (match.captured(1) == QLatin1String("END") && i <= last) {
+                first = i + 1;
+                inGroup = false;
+                continue;
+            }
+            break;
+        }
+    }
+
+    Meta meta = lpub->page.meta;
+    meta.pop();     // without the settings of the steps on the page
+    for (int i = first; i <= last; i++) {
+        QString line = lpub->ldrawFile.readLine(modelName, i);
+        Where here(modelName, i);
+        if (line.contains(setting))
+            meta.parse(line, here);
+    }
+    return inGroup ? groupStepLines(meta.LPub.multiStep.csi) : groupStepLines(meta.LPub.assem);
+}
+
+enum AddedSettings { CancelAdding, OwnSettings, SettingsOfPage };
+
+/* ask which settings the added steps get. Does not ask if they are the same. */
+AddedSettings askAddedSettings(const QStringList &pageLines, const QList<QStringList> &ownLines)
+{
+    bool same = true;
+    for (const QStringList &lines : ownLines)
+        same &= lines == pageLines;
+    if (same)
+        return SettingsOfPage;
+
+    QMessageBox box(QMessageBox::Question, QObject::tr("Add Step"),
+                    ownLines.size() > 1 ? QObject::tr("Which camera angles, size and frame should the assemblies of the added steps have?")
+                                        : QObject::tr("Which camera angles, size and frame should the assembly of the added step have?"),
+                    QMessageBox::Cancel, gui);
+    QPushButton *page = box.addButton(QObject::tr("Same as on This Page"), QMessageBox::YesRole);
+    QPushButton *own  = box.addButton(QObject::tr("Keep Current Settings"), QMessageBox::NoRole);
+    box.setDefaultButton(page);
+    box.exec();
+    return box.clickedButton() == page ? SettingsOfPage : box.clickedButton() == own ? OwnSettings : CancelAdding;
 }
 
 /*
@@ -164,7 +228,7 @@ QStringList groupStepLines(Step *step)
  */
 int setGroupStepLines(const QString &modelName, int first, int last, const QStringList &newLines)
 {
-    static const QRegularExpression setting("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+ASSEM\\s+(CAMERA_ANGLES|MODEL_SCALE|CAMERA_ORTHOGRAPHIC)\\s+LOCAL\\b");
+    static const QRegularExpression setting("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+ASSEM\\s+(CAMERA_ANGLES|MODEL_SCALE|CAMERA_ORTHOGRAPHIC|VIEW_SECTION)\\s+LOCAL\\b");
     static const QRegularExpression content("^\\s*([1-5]\\s|0\\s+(MLCAD|GHOST|BUFEXCHG|SYNTH|!?LEOCAD\\s+GROUP)\\b|"
                                             "0\\s+!?LPUB\\s+(PART_|(?!MULTI_STEP\\b).*\\bBEGIN\\b))");
     static const QRegularExpression callout("^\\s*0\\s+!?LPUB\\s+CALLOUT\\s+(BEGIN|END)\\b");
@@ -233,25 +297,23 @@ void StepCamera::addNextSteps(Step *lastStep, const Where &topOfSteps, const Whe
     if (ranges.isEmpty())
         return;
 
-    const QStringList newLines = groupStepLines(lastStep);
+    const QStringList pageLines = groupStepLines(lastStep->csiStepMeta);
     const bool group = lpub->page.relativeType == StepGroupType;
-
-    // only the step that is already on the page keeps its section
-    QStringList sectionLine;
-    if (!group && ViewSection(lastStep->csiStepMeta.viewSection.value()).isValid()) {
-        StringListMeta section = lpub->page.meta.LPub.multiStep.csi.viewSection;
-        section.setValue(lastStep->csiStepMeta.viewSection.value(), true/*nodelim*/);
-        sectionLine << section.format(true/*local*/, false/*global*/).trimmed();
-    }
+    QList<QStringList> ownLines;
+    for (const QPair<int,int> &range : ranges)
+        ownLines << ownStepLines(modelName, range.first, range.second);
+    const AddedSettings settings = askAddedSettings(pageLines, ownLines);
+    if (settings == CancelAdding)
+        return;
 
     gui->beginMacro("AddNextSteps");
     // from bottom to top, so the lines above keep their numbers
-    for (const QPair<int,int> &range : ranges)
-        setGroupStepLines(modelName, range.first, range.second, newLines);
+    for (int i = 0; i < ranges.size(); i++)
+        setGroupStepLines(modelName, ranges[i].first, ranges[i].second, settings == OwnSettings ? ownLines[i] : pageLines);
     Where bottom = bottomOfSteps;
     if (!group)
         bottom.lineNumber += setGroupStepLines(modelName, lastStep->topOfStep().lineNumber,
-                                               lastStep->bottomOfStep().lineNumber, newLines + sectionLine);
+                                               lastStep->bottomOfStep().lineNumber, pageLines);
     static const QRegularExpression groupEnd("^\\s*0\\s+!?LPUB\\s+MULTI_STEP\\s+END\\b");
     for (int i = 0; i < ranges.size(); i++) {
         lpub->mi.addNextMultiStep(topOfSteps, bottom);
@@ -261,6 +323,49 @@ void StepCamera::addNextSteps(Step *lastStep, const Where &topOfSteps, const Whe
             line++;
         bottom.lineNumber = line - 1;
     }
+    gui->endMacro();
+}
+
+void StepCamera::addPrevStep(Step *firstStep, const Where &topOfSteps)
+{
+    if (!firstStep)
+        return;
+
+    // the previous step with parts
+    static const QRegularExpression stepEnd("^\\s*0\\s+(STEP|ROTSTEP)\\b");
+    static const QRegularExpression part("^\\s*[1-5]\\s");
+    const QString modelName = topOfSteps.modelName;
+    int first = -1, last = -1, start = 0;
+    bool parts = false;
+    for (int i = 0; i <= topOfSteps.lineNumber && i < lpub->ldrawFile.size(modelName); i++) {
+        const QString line = lpub->ldrawFile.readLine(modelName, i);
+        parts |= line.contains(part);
+        if (line.contains(stepEnd)) {
+            if (parts) {
+                first = start;
+                last  = i;
+            }
+            start = i + 1;
+            parts = false;
+        }
+    }
+    if (first < 0)
+        return;
+
+    const QStringList pageLines = groupStepLines(firstStep->csiStepMeta);
+    const QStringList ownLines = ownStepLines(modelName, first, last);
+    const AddedSettings settings = askAddedSettings(pageLines, { ownLines });
+    if (settings == CancelAdding)
+        return;
+
+    gui->beginMacro("AddPrevStep");
+    if (lpub->page.relativeType != StepGroupType)
+        setGroupStepLines(modelName, firstStep->topOfStep().lineNumber,
+                          firstStep->bottomOfStep().lineNumber, pageLines);
+    const int added = setGroupStepLines(modelName, first, last, settings == OwnSettings ? ownLines : pageLines);
+    // stay on the page if the page of the previous step is gone
+    if (lpub->mi.addPrevMultiStep(Where(modelName, first), Where(modelName, last + added)))
+        Gui::displayPageNum--;
     gui->endMacro();
 }
 

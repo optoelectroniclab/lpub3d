@@ -73,10 +73,12 @@ namespace StepCamera
     bool hasSection(Step *step);
 
     /*
-     * Add the next steps to the page. They get the angles and the size of the last step of the page,
-     * the assembly images of a single step that becomes a step group are not changed.
+     * Add the next steps or the previous step to the page. Asks if the added assemblies keep their angles,
+     * size and frame, or if they get those of the last (first) step of the page.
+     * The assembly image of a single step that becomes a step group is not changed.
      */
     void addNextSteps(Step *lastStep, const Where &topOfSteps, const Where &bottomOfSteps, int count);
+    void addPrevStep(Step *firstStep, const Where &topOfSteps);
 
     /* add the actions to copy and paste the angles, and to set the projection, to the menu of an assembly */
     void addToMenu(QMenu &menu, CsiItem *item);

@@ -286,7 +286,7 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
         if (ok)
             StepCamera::addNextSteps(lastStep,lastStep->topOfSteps(),lastStep->bottomOfSteps(),numOfSteps);
       } else if (selectedAction == addPrevStepAction) {
-        addPrevMultiStep(firstStep->topOfSteps(),firstStep->bottomOfSteps());
+        StepCamera::addPrevStep(firstStep,firstStep->topOfSteps());
       } else if (selectedAction == refreshPageCacheAction) {
         clearPageCache(relativeType,page,Options::MON/*Clear All Page Images*/);
       }

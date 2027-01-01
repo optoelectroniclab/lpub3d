@@ -92,7 +92,7 @@ public:
   int countInstancesInStep(    Meta *, const QString &);
 
   void addNextMultiStep(       const Where &topOfSteps, const Where &bottomOfSteps);
-  void addPrevMultiStep(       const Where &topOfSteps, const Where &bottomOfSteps);
+  bool addPrevMultiStep(       const Where &topOfPrev, const Where &bottomOfPrev);      // true if there is one page less
 
   void movePageToEndOfStepGroup(const Where &topOfSteps);
   void movePageToBeginOfStepGroup(const Where &topOfSteps);

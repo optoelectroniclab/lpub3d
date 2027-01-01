@@ -17,6 +17,7 @@
 #include <QGraphicsSceneContextMenuEvent>
 
 #include "covermodel.h"
+#include "coverinserts.h"
 #include "lpub.h"
 #include "pairdialog.h"
 #include "pageattributepixmapitem.h"
@@ -331,9 +332,11 @@ void PageAttributePixmapItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *e
       pageType = BackCoverPage;
   }
 
+  CoverInserts::addToMenu(menu,page);
+
   QAction *selectedAction     = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr) {
+  if (selectedAction == nullptr || CoverInserts::trigger(selectedAction,page,event->scenePos())) {
     return;
   } else if (selectedAction == placementAction) {
 #ifdef QT_DEBUG_MODE

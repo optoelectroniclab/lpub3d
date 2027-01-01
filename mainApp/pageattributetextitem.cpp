@@ -19,6 +19,7 @@
 #include <QGraphicsSceneContextMenuEvent>
 
 #include "pageattributetextitem.h"
+#include "coverinserts.h"
 #include "metatypes.h"
 #include "color.h"
 #include "scaledialog.h"
@@ -212,7 +213,12 @@ void PageAttributeTextItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *eve
       //logInfo() << (page->coverPage ? "On Front Cover Page" : page->backCover ? "On Back Cover Page" : "On Content Page");
   }
 
+  CoverInserts::addToMenu(menu,page);
+
   QAction *selectedAction = menu.exec(event->screenPos());
+
+  if (CoverInserts::trigger(selectedAction,page,event->scenePos()))
+    return;
 
   Where topOfSteps        = page->topOfSteps();
   Where bottomOfSteps     = page->bottomOfSteps();

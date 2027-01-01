@@ -18,6 +18,7 @@
 
 #include <QMenu>
 #include <QAction>
+#include "coverinserts.h"
 #include "resize.h"
 #include <QCursor>
 #include <QPainter>
@@ -326,6 +327,7 @@ InsertPixmapItem::InsertPixmapItem(
   setFlag(QGraphicsItem::ItemIsSelectable,true);
   setFlag(QGraphicsItem::ItemIsMovable,true);
   setData(ObjectId, InsertPixmapObj);
+  setToolTip(QObject::tr("Picture [%1 x %2 px] - right-click to modify").arg(size[0]).arg(size[1]));
   setZValue(INSERTPIXMAP_ZVALUE_DEFAULT);
 
   margin.setValues(0.0,0.0);
@@ -367,6 +369,8 @@ void InsertPixmapItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
   QMenu menu;
   const QString name      = QObject::tr("Picture");
 
+  QAction *changeAction   = menu.addAction(QIcon(":/resources/addpicture.png"), QObject::tr("Change Picture..."));
+
   QAction *deleteAction   = lpub->getAct("deleteImageAction.1");
   commonMenus.addAction(deleteAction,menu,name);
 
@@ -378,6 +382,21 @@ void InsertPixmapItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
   if (selectedAction == deleteAction) {
       deleteMeta(meta.here());
+  } else if (selectedAction == changeAction) {
+      InsertData insertData = meta.value();
+      const QString picture = CoverInserts::selectPicture(insertData.picName);
+      if (picture.isEmpty())
+          return;
+      // the new picture gets the place and the size of the old one
+      const double scale = CoverInserts::scaleToFit(picture, sceneBoundingRect().size());
+      if (scale <= 0.0)
+          return;
+      insertData.picName  = picture;
+      insertData.picScale = float(scale);
+      meta.setValue(insertData);
+      beginMacro("ChangePicture");
+      changeInsertOffset(&meta);
+      endMacro();
   }
 }
 

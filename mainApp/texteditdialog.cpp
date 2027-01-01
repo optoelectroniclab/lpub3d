@@ -380,7 +380,7 @@ bool TextEditDialog::getText(
                 }
             }
             // if last character is esc \, append space ' ' so not to escape closing string double quote
-            if (string.at(string.size()-1) == esc)
+            if (string.endsWith(esc))
                 string.append(QChar(' '));
             list << string;
         }

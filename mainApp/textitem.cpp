@@ -91,7 +91,7 @@ TextItem::TextItem(InsertMeta meta,
       }
     }
     // if last character is esc \, append space ' ' so not to escape closing string double quote
-    if (string.at(string.size()-1) == esc)
+    if (string.endsWith(esc))
       string.append(QChar(' '));
     text << string;
   }
@@ -144,7 +144,7 @@ void TextItem::formatText(const QString &input, QString &output)
         }
       }
       // if last character is esc \, append space ' ' so not to escape closing string double quote
-      if (string.at(string.size()-1) == esc)
+      if (string.endsWith(esc))
         string.append(QChar(' '));
       text << string;
     }

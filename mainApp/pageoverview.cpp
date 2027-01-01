@@ -271,7 +271,7 @@ QString PageOverview::pageText(int index) const
     else if (content.steps == 1)
         text += "\n" + tr("Step %1").arg(content.firstStep);
     else if (content.steps > 1)
-        text += "\n" + tr("Steps %1 - %2").arg(content.firstStep).arg(content.firstStep + content.steps - 1);
+        text += "\n" + tr("Steps %1 - %2").arg(content.firstStep).arg(content.lastStep);
 
     const QList<SubmodelUsage> usages = SubmodelPages::usages(source, modelName, page.top, page.bottom + 1);
     for (const SubmodelUsage &usage : usages) {

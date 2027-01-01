@@ -553,6 +553,7 @@ Highlighter::Highlighter(QTextDocument *parent)
         QStringLiteral("\\bSORT_OPTION\\b"),
         QStringLiteral("\\bSORT_ORDER\\b"),
         QStringLiteral("\\bSPOT_BLEND\\b"),
+        QStringLiteral("\\bSET_STEP_NUMBER\\b"),
         QStringLiteral("\\bSPOT_CONE_ANGLE\\b"),
         QStringLiteral("\\bSPOT_PENUMBRA_ANGLE\\b"),
         QStringLiteral("\\bSPOT_TIGHTNESS\\b"),

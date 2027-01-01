@@ -8,6 +8,7 @@
 ****************************************************************************/
 
 #include "submodelpages.h"
+#include "stepnumbering.h"
 
 #include <QCoreApplication>
 #include <QRegularExpression>
@@ -280,6 +281,18 @@ SubmodelPages::PageContent SubmodelPages::pageContent(const ModelSource &source,
     const QStringList lines = source.lines(modelName);
     const int last = qMin(bottom, int(lines.size()) - 1);
     bool parts = false, page = false;
+    int number = 1, newNumber = -1;     // of the current step
+    const auto countStep = [&] (bool inPage) {
+        if (newNumber >= 0)
+            number = newNumber;
+        newNumber = -1;
+        if (inPage) {
+            if (!content.steps++)
+                content.firstStep = number;
+            content.lastStep = number;
+        }
+        number++;
+    };
     for (int i = 0; i <= last; i++) {
         const QString line = lines[i].trimmed();
         if (line.isEmpty())
@@ -297,16 +310,18 @@ SubmodelPages::PageContent SubmodelPages::pageContent(const ModelSource &source,
                     (argv[1] == QLatin1String("PAGE") ? content.insertedPage : content.coverPage) = true;
             } else if (startsWith(argv, {"NOSTEP"})) {
                 page = true;                // no step number
+            } else if (StepNumbering::numberInLine(line) >= 0) {
+                newNumber = StepNumbering::numberInLine(line);
             }
         }
         if (end) {
             if (parts && !page)
-                (i >= top ? content.steps : content.firstStep)++;
+                countStep(i >= top);
             parts = page = false;
         }
     }
     if (parts && !page)         // the last step of a model does not need a STEP line
-        content.steps++;
+        countStep(true);
     return content;
 }
 

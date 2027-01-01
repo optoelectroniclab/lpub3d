@@ -301,17 +301,23 @@ class PlacementNum : public Placement {
     QString font;
     QString color;
     int  number;
+    int  offset;    // of the shown number, see stepnumbering.h
 
     PlacementNum()
     {
       number = 0;
+      offset = 0;
+    }
+    int shown() const
+    {
+      return number + offset;
     }
     void format(char *format)
     {
 #if (QT_VERSION >= QT_VERSION_CHECK(5, 5, 0))
-        str.asprintf(format,number);
+        str.asprintf(format,shown());
 #else
-        str.sprintf(format,number);
+        str.sprintf(format,shown());
 #endif
     }
     void sizeit();

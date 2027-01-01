@@ -199,6 +199,7 @@ enum Rc {
 
          StartPageNumberRc,
          StartStepNumberRc,
+         SetStepNumberRc,
 
          SceneItemZValueDirectionRc,
 
@@ -3931,6 +3932,7 @@ public:
   IntMeta              contModelStepNum;
   IntMeta              startPageNumber;
   IntMeta              startStepNumber;
+  IntMeta              setStepNumber;   // see stepnumbering.h
   StepPliMeta          stepPli;
   StudStyleMeta        studStyle;
   AutoEdgeColorMeta    autoEdgeColor;

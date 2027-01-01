@@ -384,8 +384,10 @@ QString GuiTestServer::execute(const QStringList &request)
             if (item->toolTip().isEmpty() || !item->isVisible())
                 continue;
             const QRect rect = view->mapFromScene(item->sceneBoundingRect()).boundingRect();
-            result += QString("%1\t%2\t%3\t%4\t%5\n").arg(item->toolTip().simplified()).arg(rect.left()).arg(rect.top())
-                                                      .arg(rect.width()).arg(rect.height());
+            const QGraphicsTextItem *text = dynamic_cast<const QGraphicsTextItem *>(item);
+            result += QString("%1\t%2\t%3\t%4\t%5\t%6\n").arg(item->toolTip().simplified()).arg(rect.left()).arg(rect.top())
+                                                      .arg(rect.width()).arg(rect.height())
+                                                      .arg(text ? text->toPlainText().simplified() : QString());
         }
         return result;
     }

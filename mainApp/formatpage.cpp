@@ -895,8 +895,8 @@ int Gui::addGraphicsPageItems(
                                                    page->relativeType,
                                                    page->meta.LPub.stepNumber,
                                                    "%d",
-                                                   step->stepNumber.number,
-                                                   pageBkGrndItem);;
+                                                   step->stepNumber.shown(),
+                                                   pageBkGrndItem);
                         stepNumber->setPos(step->stepNumber.loc[XX],
                                            step->stepNumber.loc[YY]);
                         stepNumber->relativeToSize[0] = step->stepNumber.relativeToSize[0];

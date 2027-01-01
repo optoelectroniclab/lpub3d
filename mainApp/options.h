@@ -327,6 +327,7 @@ public:
           printing          (_printing),
           stepNumber        (_stepNumber),
           contStepNumber    (_contStepNumber),
+          stepNumberOffset  (0),
           groupStepNumber   (_groupStepNumber),
           renderModelColour (_renderModelColour),
           renderParentModel (_renderParentModel)
@@ -343,6 +344,7 @@ public:
     bool            printing;
     int             stepNumber;
     int             contStepNumber;
+    int             stepNumberOffset; // shown number - counted number, see stepnumbering.h
     int             groupStepNumber;
     QString         renderModelColour;
     QString         renderParentModel;
@@ -404,6 +406,7 @@ public:
           bfxLineTypeIndexes            (_bfxLineTypeIndexes),
 
           stepNum                       (_stepNum),
+          stepNumberOffset              (0),
           groupStepNumber               (_groupStepNumber),
           buildModLevel                 (_buildModLevel),
           updateViewer                  (_updateViewer),
@@ -428,6 +431,7 @@ public:
     QHash<QString, QVector<int>>&bfxLineTypeIndexes;
 
     int                          stepNum;
+    int                          stepNumberOffset; // shown number - counted number
     int                          groupStepNumber;
     int                          buildModLevel;
     bool                         updateViewer;

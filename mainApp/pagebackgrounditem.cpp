@@ -228,7 +228,7 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
       for (Step *step : steps) {
           if (step->placeRotateIcon)
               continue;
-          QAction *action = stepMenu ? stepMenu->addAction(QObject::tr("Step %1").arg(step->stepNumber.number))
+          QAction *action = stepMenu ? stepMenu->addAction(QObject::tr("Step %1").arg(step->stepNumber.shown()))
                                      : menu.addAction(icon,text);
           rotateIconActions.insert(action,step);
       }

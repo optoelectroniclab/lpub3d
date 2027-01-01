@@ -178,6 +178,7 @@ namespace SubmodelPages
     {
         int  steps        = 0;
         int  firstStep    = 1;
+        int  lastStep     = 1;
         bool coverPage    = false;
         bool insertedPage = false;
     };

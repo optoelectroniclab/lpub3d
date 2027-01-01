@@ -2110,6 +2110,14 @@ int Gui::drawPage(
                             steps->groupStepNumber.placement = steps->groupStepMeta.LPub.multiStep.stepNum.placement;
                             steps->groupStepNumber.margin    = steps->groupStepMeta.LPub.multiStep.stepNum.margin;
                             steps->groupStepNumber.number    = opts.groupStepNumber;
+                            steps->groupStepNumber.offset    = 0;
+                            if (!steps->groupStepMeta.LPub.multiStep.countGroupSteps.value() && steps->list.size()) {
+                                // the number of the first step
+                                Range *firstRange = dynamic_cast<Range *>(steps->list.first());
+                                Step  *firstStep  = firstRange && firstRange->list.size() ? dynamic_cast<Step *>(firstRange->list.first()) : nullptr;
+                                if (firstStep && firstStep->stepNumber.offset)
+                                    steps->groupStepNumber.offset = firstStep->stepNumber.shown() - opts.groupStepNumber;
+                            }
                             steps->groupStepNumber.sizeit();
 
                             // set PLI placement
@@ -2476,10 +2484,17 @@ int Gui::drawPage(
                 noStep = true;
                 break;
 
+            case SetStepNumberRc:
+                if (! buildMod.ignore)
+                    opts.stepNumberOffset = curMeta.LPub.setStepNumber.value() - opts.stepNum;
+                break;
+
                 /* we've hit some kind of step, or implied step and end of file */
             case EndOfFileRc:
             case RotStepRc:
             case StepRc:
+                if (step)
+                    step->stepNumber.offset = opts.stepNumberOffset;
              /*
               * STEP - special case of step group with NOSTEP as last step and rotated or assembled called out submodel
               */
@@ -2562,6 +2577,7 @@ int Gui::drawPage(
                                         curMeta,
                                         opts.calledOut,
                                         multiStep);
+                        step->stepNumber.offset = opts.stepNumberOffset;
                         range->append(step);
                     }
 
@@ -3261,6 +3277,16 @@ int Gui::findPage(
 
     int  saveStepNumber = opts.stepNumber;
 
+    // number set for the current step, see stepnumbering.h. Used at the end of the step, because with continuous
+    // step numbers the steps of its submodels are counted first. The displayed page does this in drawPage.
+    int  newStepNumber = -1;
+    auto useNewStepNumber = [&newStepNumber, &opts] () {
+        if (newStepNumber < 0 || opts.flags.coverPage || opts.flags.stepPage)
+            return;
+        opts.stepNumberOffset = newStepNumber - (opts.contStepNumber ? opts.contStepNumber : opts.stepNumber);
+        newStepNumber = -1;
+    };
+
     QStringList  csiParts;
     QStringList  saveCsiParts;
     QVector<int> lineTypeIndexes;
@@ -3626,6 +3652,8 @@ int Gui::findPage(
                                                 opts.groupStepNumber,
                                                 opts.renderModelColour,
                                                 tos.usageModelName /*renderParentModel*/);
+                                    if (opts.contStepNumber)
+                                        modelOpts.stepNumberOffset = opts.stepNumberOffset;
 
                                     const TraverseRc frc = static_cast<TraverseRc>(findPage(meta, line, modelOpts));
                                     if (frc == HitBuildModAction || frc == HitCsiAnnotation || frc == HitAbortProcess) {
@@ -3684,6 +3712,7 @@ int Gui::findPage(
 
                                     if (opts.contStepNumber) {                // capture continuous step number from exited submodel
                                         opts.contStepNumber = Gui::saveContStepNum;
+                                        opts.stepNumberOffset = modelOpts.stepNumberOffset;
                                     }
 
                                     if (opts.groupStepNumber) {               // capture group step number from exited submodel
@@ -3864,6 +3893,7 @@ int Gui::findPage(
 #ifdef WRITE_PARTS_DEBUG
                         writeFindPartsFile("a_find_save_csi_parts");
 #endif
+                        pageOptions.stepNumberOffset = opts.stepNumberOffset;
                         const TraverseRc drc = static_cast<TraverseRc>(Gui::drawPage(&lpub->page, addLine, pageOptions));
                         if (drc == HitBuildModAction || drc == HitCsiAnnotation || drc == HitAbortProcess) {
                             // Set processing state and return to init drawPage
@@ -4022,6 +4052,9 @@ int Gui::findPage(
             case StepRc:
                 if (opts.flags.partsAdded && (! opts.flags.noStep || opts.flags.parseNoStep)) {
                     if (! buildMod.ignore) {
+                        if (isPreDisplayPage)
+                            useNewStepNumber();
+
                         if (opts.contStepNumber) {   // increment continuous step number until we hit the display page
                             if (isPreDisplayPage/*opts.pageNum < Gui::displayPageNum*/ &&
                                     (opts.stepNumber > FIRST_STEP + Gui::sa || Gui::displayPageNum > FIRST_PAGE + Gui::sa)) { // skip the first step
@@ -4132,6 +4165,7 @@ int Gui::findPage(
 #ifdef WRITE_PARTS_DEBUG
                                 writeFindPartsFile("b_find_save_csi_parts");
 #endif
+                                pageOptions.stepNumberOffset = opts.stepNumberOffset;
                                 const TraverseRc drc = static_cast<TraverseRc>(Gui::drawPage(&lpub->page, addLine, pageOptions));
                                 if (drc == HitBuildModAction || drc == HitCsiAnnotation || drc == HitAbortProcess) {
                                     // Set processing state and return to init drawPage
@@ -4422,6 +4456,11 @@ int Gui::findPage(
                 }
                 break;
 
+            case SetStepNumberRc:
+                if (! buildMod.ignore)
+                    newStepNumber = meta.LPub.setStepNumber.value();
+                break;
+
             case StartStepNumberRc:
                 if (isPreDisplayPage/*opts.pageNum < Gui::displayPageNum*/)
                 {
@@ -4517,6 +4556,8 @@ int Gui::findPage(
             (! opts.flags.noStep || opts.flags.parseNoStep)) {
         isPreDisplayPage = opts.pageNum < Gui::displayPageNum;
         isDisplayPage = opts.pageNum == Gui::displayPageNum;
+        if (isPreDisplayPage)
+            useNewStepNumber();
         // increment continuous step number
         // save continuous step number from current model
         // pass continuous step number to drawPage
@@ -4569,6 +4610,7 @@ int Gui::findPage(
 #ifdef WRITE_PARTS_DEBUG
             writeFindPartsFile("b_find_save_csi_parts");
 #endif
+            pageOptions.stepNumberOffset = opts.stepNumberOffset;
             const TraverseRc drc = static_cast<TraverseRc>(Gui::drawPage(&lpub->page, addLine, pageOptions));
             if (drc == HitBuildModAction || drc == HitCsiAnnotation || drc == HitAbortProcess) {
                 // Set processing state and return to init drawPage

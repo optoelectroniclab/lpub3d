@@ -29,6 +29,7 @@
 
 #include "numberitem.h"
 #include "positionlock.h"
+#include "stepnumbering.h"
 #include "metatypes.h"
 #include <QColor>
 #include <QPixmap>
@@ -521,6 +522,8 @@ void StepNumberItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 {
   QMenu menu;
 
+  StepNumbering::addToMenu(menu,step);
+
   QAction *placementAction    = lpub->getAct("placementAction.1");
   PlacementData placementData = placement.value();
   placementAction->setWhatsThis(commonMenus.naturalLanguagePlacementWhatsThis(relativeType,placementData,name));
@@ -539,7 +542,7 @@ void StepNumberItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
   QAction *selectedAction     = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr || PositionLock::trigger(selectedAction)) {
+  if (selectedAction == nullptr || StepNumbering::trigger(selectedAction,step) || PositionLock::trigger(selectedAction)) {
     return;
   }
 

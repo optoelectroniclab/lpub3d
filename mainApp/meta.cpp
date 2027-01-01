@@ -6965,6 +6965,8 @@ LPubMeta::LPubMeta() : BranchMeta()
   startPageNumber.setValue(1);
   startStepNumber.setRange(1,10000);
   startStepNumber.setValue(1);
+  setStepNumber.setRange(0,10000);
+  setStepNumber.setValue(1);
   parseNoStep.setValue(false);
   coverPageViewEnabled.setValue(true);
   setSubstituteAsUnofficialPart.setValue(false);
@@ -7035,6 +7037,7 @@ void LPubMeta::init(BranchMeta *parent, QString name)
   contStepNumbers          .init(this,"CONTINUOUS_STEP_NUMBERS");
   stepPli                  .init(this,"STEP_PLI");
   startStepNumber          .init(this,"START_STEP_NUMBER", StartStepNumberRc);
+  setStepNumber            .init(this,"SET_STEP_NUMBER", SetStepNumberRc);
   startPageNumber          .init(this,"START_PAGE_NUMBER", StartPageNumberRc);
 
   group                    .init(this,"GROUP");

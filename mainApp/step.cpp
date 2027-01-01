@@ -3362,14 +3362,14 @@ void Step::addGraphicsItems(
                                   parentRelativeType,
                                   numberPlacemetMeta,
                                   "%d",
-                                  stepNumber.number,
+                                  stepNumber.shown(),
                                   parent);
       } else {
           sn = new StepNumberItem(this,
                                   parentRelativeType,
                                   numberPlacemetMeta,
                                   "%d",
-                                  stepNumber.number,
+                                  stepNumber.shown(),
                                   parent);
       }
       sn->setPos(offsetX + stepNumber.loc[XX],

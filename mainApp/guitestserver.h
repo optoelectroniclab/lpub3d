@@ -26,7 +26,7 @@
  *   key <widget> <key>                  press a key like Del or Ctrl+C, does not wait
  *   drag    <widget> <x> <y> <x2> <y2>  drag with the left mouse button, not the real mouse, a last argument "ctrl" holds Ctrl, "double" is a double click,
  *                                       "press", "move" and "release" do only this step at the second position
- *   items   <graphics view>             tool tip and rectangle of the visible graphics items
+ *   items   <graphics view>             tool tip, rectangle and text of the visible graphics items
  *   menu                                items of the open menu, checked ones have a *
  *   select  <item> <sub item> ...       select an item of the open menu
  *   click   <text>                      click a button of the open dialog

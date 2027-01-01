@@ -565,6 +565,7 @@ HEADERS += \
     pagecount.h \
     positionlock.h \
     stepcamera.h \
+    stepnumbering.h \
     maincolor.h \
     exportbackground.h \
     viewsection.h \
@@ -709,6 +710,7 @@ SOURCES += \
     pagecount.cpp \
     positionlock.cpp \
     stepcamera.cpp \
+    stepnumbering.cpp \
     maincolor.cpp \
     exportbackground.cpp \
     viewsection.cpp \

@@ -62,7 +62,7 @@ QString nameOf(const QGraphicsItem *item, int object)
     switch (object) {
     case AssemObj: {
         const CsiItem *csi = dynamic_cast<const CsiItem *>(item);
-        return csi && csi->step ? QObject::tr("assembly of step %1").arg(csi->step->stepNumber.number) : QObject::tr("assembly");
+        return csi && csi->step ? QObject::tr("assembly of step %1").arg(csi->step->stepNumber.shown()) : QObject::tr("assembly");
     }
     case StepNumberObj: {
         const QGraphicsTextItem *text = dynamic_cast<const QGraphicsTextItem *>(item);

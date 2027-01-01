@@ -70,7 +70,7 @@ void PlacementNum::sizeit(QString format)
     size[0] = 0;
     size[1] = 0;
   } else {
-    QString string = QString(format) .arg(number);
+    QString string = QString(format) .arg(shown());
     QGraphicsTextItem gti(string);
     QFont   f;
     f.fromString(font);
@@ -89,7 +89,7 @@ int PlacementNum::addStepNumber(
           page,
           page->groupStepMeta.LPub.multiStep.stepNum,
           "%d",
-          page->groupStepNumber.number,
+          page->groupStepNumber.shown(),
           parent);
 
     if (!stepNumber)

@@ -3586,18 +3586,24 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
                     int MaxX = 0;
                     int MaxY = 0;
 
-                    for (int x = 0; x < Width; x++)
+                    if (RenderedImage.format() != QImage::Format_ARGB32)
+                        RenderedImage = RenderedImage.convertToFormat(QImage::Format_ARGB32);
+
+                    for (int y = 0; y < Height; y++)
                     {
-                        for (int y = 0; y < Height; y++)
-                        {
-                            if (qAlpha(RenderedImage.pixel(x, y)))
-                            {
-                                MinX = qMin(x, MinX);
-                                MinY = qMin(y, MinY);
-                                MaxX = qMax(x, MaxX);
-                                MaxY = qMax(y, MaxY);
-                            }
-                        }
+                        const QRgb* Line = reinterpret_cast<const QRgb*>(RenderedImage.constScanLine(y));
+                        int First = 0;
+                        while (First < Width && !qAlpha(Line[First]))
+                            First++;
+                        if (First == Width)
+                            continue;
+                        int Last = Width - 1;
+                        while (!qAlpha(Line[Last]))
+                            Last--;
+                        MinX = qMin(First, MinX);
+                        MinY = qMin(y, MinY);
+                        MaxX = qMax(Last, MaxX);
+                        MaxY = y;
                     }
 
                     Image.Bounds = QRect(QPoint(MinX, MinY), QPoint(MaxX, MaxY));

@@ -209,32 +209,21 @@ float LPub::GetPartColorLightDarkIndex()
 
 void LPub::SetStudStyle(const NativeOptions* Options, bool Reload, bool Changed)
 {
+    // the settings are only read, which is slow, without the options of an image
     bool Update                   = Changed;
-    int StudStyle                 = lcGetProfileInt(  LC_PROFILE_STUD_STYLE);
-    float LightDarkIndex          = lcGetProfileFloat(LC_PROFILE_PART_COLOR_VALUE_LD_INDEX);
-    quint32 StudCylinderColor     = lcGetProfileInt(  LC_PROFILE_STUD_CYLINDER_COLOR);
-    quint32 PartEdgeColor         = lcGetProfileInt(  LC_PROFILE_PART_EDGE_COLOR);
-    quint32 BlackEdgeColor        = lcGetProfileInt(  LC_PROFILE_BLACK_EDGE_COLOR);
-    quint32 DarkEdgeColor         = lcGetProfileInt(  LC_PROFILE_DARK_EDGE_COLOR);
-    bool StudCylinderColorEnabled = lcGetProfileInt(  LC_PROFILE_STUD_CYLINDER_COLOR_ENABLED);
-    bool PartEdgeColorEnabled     = lcGetProfileInt(  LC_PROFILE_PART_EDGE_COLOR_ENABLED);
-    bool BlackEdgeColorEnabled    = lcGetProfileInt(  LC_PROFILE_BLACK_EDGE_COLOR_ENABLED);
-    bool DarkEdgeColorEnabled     = lcGetProfileInt(  LC_PROFILE_DARK_EDGE_COLOR_ENABLED);
+    int StudStyle                 = Options ? Options->StudStyle                : lcGetProfileInt(  LC_PROFILE_STUD_STYLE);
+    float LightDarkIndex          = Options ? Options->LightDarkIndex           : lcGetProfileFloat(LC_PROFILE_PART_COLOR_VALUE_LD_INDEX);
+    quint32 StudCylinderColor     = Options ? Options->StudCylinderColor        : lcGetProfileInt(  LC_PROFILE_STUD_CYLINDER_COLOR);
+    quint32 PartEdgeColor         = Options ? Options->PartEdgeColor            : lcGetProfileInt(  LC_PROFILE_PART_EDGE_COLOR);
+    quint32 BlackEdgeColor        = Options ? Options->BlackEdgeColor           : lcGetProfileInt(  LC_PROFILE_BLACK_EDGE_COLOR);
+    quint32 DarkEdgeColor         = Options ? Options->DarkEdgeColor            : lcGetProfileInt(  LC_PROFILE_DARK_EDGE_COLOR);
+    bool StudCylinderColorEnabled = Options ? Options->StudCylinderColorEnabled : lcGetProfileInt(  LC_PROFILE_STUD_CYLINDER_COLOR_ENABLED);
+    bool PartEdgeColorEnabled     = Options ? Options->PartEdgeColorEnabled     : lcGetProfileInt(  LC_PROFILE_PART_EDGE_COLOR_ENABLED);
+    bool BlackEdgeColorEnabled    = Options ? Options->BlackEdgeColorEnabled    : lcGetProfileInt(  LC_PROFILE_BLACK_EDGE_COLOR_ENABLED);
+    bool DarkEdgeColorEnabled     = Options ? Options->DarkEdgeColorEnabled     : lcGetProfileInt(  LC_PROFILE_DARK_EDGE_COLOR_ENABLED);
     lcPreferences& Preferences    = lcGetPreferences();
 
     if (!Update) {
-        if (Options) {
-            LightDarkIndex           = Options->LightDarkIndex;
-            StudCylinderColorEnabled = Options->StudCylinderColorEnabled;
-            StudCylinderColor        = Options->StudCylinderColor;
-            PartEdgeColorEnabled     = Options->PartEdgeColorEnabled;
-            PartEdgeColor            = Options->PartEdgeColor;
-            BlackEdgeColorEnabled    = Options->BlackEdgeColorEnabled;
-            BlackEdgeColor           = Options->BlackEdgeColor;
-            DarkEdgeColorEnabled     = Options->DarkEdgeColorEnabled;
-            DarkEdgeColor            = Options->DarkEdgeColor;
-            StudStyle                = Options->StudStyle;
-        }
         Update  = GetStudStyle()                        != StudStyle;
         Update |= Preferences.mPartColorValueLDIndex    != LightDarkIndex;
         Update |= Preferences.mStudCylinderColorEnabled != StudCylinderColorEnabled;
@@ -248,28 +237,15 @@ void LPub::SetStudStyle(const NativeOptions* Options, bool Reload, bool Changed)
     }
 
     if (Update) {
-        if (Options) {
-            StudStyle = Options->StudStyle;
-            Preferences.mPartColorValueLDIndex    = Options->LightDarkIndex;
-            Preferences.mStudCylinderColorEnabled = Options->StudCylinderColorEnabled;
-            Preferences.mStudCylinderColor        = Options->StudCylinderColor;
-            Preferences.mPartEdgeColorEnabled     = Options->PartEdgeColorEnabled;
-            Preferences.mPartEdgeColor            = Options->PartEdgeColor;
-            Preferences.mBlackEdgeColorEnabled    = Options->BlackEdgeColorEnabled;
-            Preferences.mBlackEdgeColor           = Options->BlackEdgeColor;
-            Preferences.mDarkEdgeColorEnabled     = Options->DarkEdgeColorEnabled;
-            Preferences.mDarkEdgeColor            = Options->DarkEdgeColor;
-        } else {
-            Preferences.mPartColorValueLDIndex    = LightDarkIndex;
-            Preferences.mStudCylinderColorEnabled = StudCylinderColorEnabled;
-            Preferences.mStudCylinderColor        = StudCylinderColor;
-            Preferences.mPartEdgeColorEnabled     = PartEdgeColorEnabled;
-            Preferences.mPartEdgeColor            = PartEdgeColor;
-            Preferences.mBlackEdgeColorEnabled    = BlackEdgeColorEnabled;
-            Preferences.mBlackEdgeColor           = BlackEdgeColor;
-            Preferences.mDarkEdgeColorEnabled     = DarkEdgeColorEnabled;
-            Preferences.mDarkEdgeColor            = DarkEdgeColor;
-        }
+        Preferences.mPartColorValueLDIndex    = LightDarkIndex;
+        Preferences.mStudCylinderColorEnabled = StudCylinderColorEnabled;
+        Preferences.mStudCylinderColor        = StudCylinderColor;
+        Preferences.mPartEdgeColorEnabled     = PartEdgeColorEnabled;
+        Preferences.mPartEdgeColor            = PartEdgeColor;
+        Preferences.mBlackEdgeColorEnabled    = BlackEdgeColorEnabled;
+        Preferences.mBlackEdgeColor           = BlackEdgeColor;
+        Preferences.mDarkEdgeColorEnabled     = DarkEdgeColorEnabled;
+        Preferences.mDarkEdgeColor            = DarkEdgeColor;
 
         lcGetPiecesLibrary()->SetStudStyle(static_cast<lcStudStyle>(StudStyle), Reload, Preferences.mStudCylinderColorEnabled);
 

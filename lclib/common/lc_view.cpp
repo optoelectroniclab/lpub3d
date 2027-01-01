@@ -8,6 +8,7 @@
 #include "texfont.h"
 #include "lc_texture.h"
 #include "piece.h"
+#include "project.h"
 #include "pieceinf.h"
 #include "lc_synth.h"
 #include "lc_traintrack.h"
@@ -899,6 +900,53 @@ QImage lcView::GetRenderFramebufferImage() const
 	return mRenderFramebuffer->toImage();
 }
 
+/*** LPub3D Mod - draw only the used tiles of an image ***/
+// Area of the image, in pixels, that the visible pieces can cover. The complete image if it is not known.
+static QRect GetPiecesArea(const lcModel* Model, const lcCamera* Camera, const QSize& ImageSize)
+{
+	const QRect ImageRect(QPoint(0, 0), ImageSize);
+	lcVector3 Min, Max;
+
+	if (!Model->GetVisiblePiecesBoundingBox(Min, Max))
+		return ImageRect;
+
+	const float Aspect = float(ImageSize.width()) / float(ImageSize.height());
+	lcMatrix44 Projection;
+
+	if (Camera->IsOrtho())
+	{
+		const float OrthoHeight = Camera->GetOrthoHeight() / 2.0f;
+		const float OrthoWidth = OrthoHeight * Aspect;
+		Projection = lcMatrix44Ortho(-OrthoWidth, OrthoWidth, -OrthoHeight, OrthoHeight, Camera->m_zNear, Camera->m_zFar * 4);
+	}
+	else
+		Projection = lcMatrix44Perspective(Camera->m_fovy, Aspect, Camera->m_zNear, Camera->m_zFar);
+
+	const lcMatrix44 WorldViewProjection = lcMul(Camera->mWorldView, Projection);
+	float Left = FLT_MAX, Top = FLT_MAX, Right = -FLT_MAX, Bottom = -FLT_MAX;
+
+	for (int Corner = 0; Corner < 8; Corner++)
+	{
+		const lcVector4 Point = lcMul4(lcVector4(Corner & 1 ? Max.x : Min.x, Corner & 2 ? Max.y : Min.y, Corner & 4 ? Max.z : Min.z, 1.0f), WorldViewProjection);
+
+		if (!(Point.w > 0.01f)) // behind the camera
+			return ImageRect;
+
+		const float x = (Point.x / Point.w + 1.0f) / 2.0f * ImageSize.width();
+		const float y = (1.0f - Point.y / Point.w) / 2.0f * ImageSize.height();
+		Left = qMin(Left, x);
+		Top = qMin(Top, y);
+		Right = qMax(Right, x);
+		Bottom = qMax(Bottom, y);
+	}
+
+	constexpr float Margin = 16.0f; // for the width of the lines
+	const auto Pixel = [](float Value, int Size) { return int(qBound(0.0f, Value, float(Size))); };
+	return QRect(QPoint(Pixel(Left - Margin, ImageSize.width()), Pixel(Top - Margin, ImageSize.height())),
+				 QPoint(Pixel(Right + Margin, ImageSize.width()), Pixel(Bottom + Margin, ImageSize.height())));
+}
+/*** LPub3D Mod end ***/
+
 void lcView::OnDraw()
 {
 	if (!mModel)
@@ -967,10 +1015,30 @@ void lcView::OnDraw()
 		}
 	}
 
+/*** LPub3D Mod - draw only the used tiles of an image ***/
+	const bool SkipEmptyTiles = !mRenderImage.isNull() && (TotalTileRows > 1 || TotalTileColumns > 1) && mModel->GetProject() && mModel->GetProject()->IsRenderImage();
+	const QRect PiecesArea = SkipEmptyTiles ? GetPiecesArea(mModel, mCamera, mRenderImage.size()) : QRect();
+
+	if (SkipEmptyTiles)
+		mRenderImage.fill(0);
+/*** LPub3D Mod end ***/
+
 	for (int CurrentTileRow = 0; CurrentTileRow < TotalTileRows; CurrentTileRow++)
 	{
 		for (int CurrentTileColumn = 0; CurrentTileColumn < TotalTileColumns; CurrentTileColumn++)
 		{
+/*** LPub3D Mod - draw only the used tiles of an image ***/
+			if (SkipEmptyTiles)
+			{
+				// the first row is at the bottom of the image, the incomplete last one at the top
+				const int Bottom = mRenderImage.height() - CurrentTileRow * mHeight;
+				const QRect Tile(CurrentTileColumn * mWidth, Bottom - mHeight, mWidth, mHeight);
+
+				if (!Tile.intersects(PiecesArea))
+					continue;
+			}
+/*** LPub3D Mod end ***/
+
 			mContext->SetDefaultState();
 			mContext->SetViewport(0, 0, mWidth, mHeight);
 

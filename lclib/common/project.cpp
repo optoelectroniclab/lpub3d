@@ -126,6 +126,22 @@ void Project::SetLPubFadeHighlightParts(
 }
 /*** LPub3D Mod end ***/
 /*** LPub3D Mod - Camera Globe and Image Export ***/
+// Size of the last image. Many images are rendered one after the other, so the size
+// is only written to the settings, which is slow, when a model is shown in the viewer.
+static int gImageWidth = 0;
+static int gImageHeight = 0;
+
+static void SetLastImageSize(int Width, int Height, bool Save)
+{
+	if (Save && (lcGetProfileInt(LC_PROFILE_IMAGE_WIDTH) != Width || lcGetProfileInt(LC_PROFILE_IMAGE_HEIGHT) != Height))
+	{
+		lcSetProfileInt(LC_PROFILE_IMAGE_WIDTH, Width);
+		lcSetProfileInt(LC_PROFILE_IMAGE_HEIGHT, Height);
+	}
+	gImageWidth = Width;
+	gImageHeight = Height;
+}
+
 void Project::SetRenderAttributes(
 	const int     Renderer,
 	const int     ImageType,
@@ -142,16 +158,14 @@ void Project::SetRenderAttributes(
 	mPageHeight    = PageHeight;
 	mImageFileName = FileName;
 	mResolution    = Resolution;
-	lcSetProfileInt(LC_PROFILE_IMAGE_WIDTH,ImageWidth);
-	lcSetProfileInt(LC_PROFILE_IMAGE_HEIGHT,ImageHeight);
+	SetLastImageSize(ImageWidth, ImageHeight, !IsRenderImage());
 	mViewerLoaded  = true;
 }
 void Project::SetImageSize(
 	const int ImageWidth,
 	const int ImageHeight)
 {
-	lcSetProfileInt(LC_PROFILE_IMAGE_WIDTH,ImageWidth);
-	lcSetProfileInt(LC_PROFILE_IMAGE_HEIGHT,ImageHeight);
+	SetLastImageSize(ImageWidth, ImageHeight, !IsRenderImage());
 }
 int Project::GetModelWidth() const
 {
@@ -159,11 +173,11 @@ int Project::GetModelWidth() const
 }
 int Project::GetImageWidth() const
 {
-	return lcGetProfileInt(LC_PROFILE_IMAGE_WIDTH);
+	return gImageWidth ? gImageWidth : lcGetProfileInt(LC_PROFILE_IMAGE_WIDTH);
 }
 int Project::GetImageHeight() const
 {
-	return lcGetProfileInt(LC_PROFILE_IMAGE_HEIGHT);
+	return gImageHeight ? gImageHeight : lcGetProfileInt(LC_PROFILE_IMAGE_HEIGHT);
 }
 /*** LPub3D Mod end ***/
 

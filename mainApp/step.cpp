@@ -3442,6 +3442,7 @@ void Step::addGraphicsItems(
         } else {
           bool callout_movable = movable;
           if (parentRelativeType == StepGroupType && (placementData.relativeTo == PageType ||
+                                                      placementData.relativeTo == StepGroupType ||
                                                       placementData.relativeTo == CsiType  ||
                                                       placementData.relativeTo == PartsListType)) {
               callout_movable = true;

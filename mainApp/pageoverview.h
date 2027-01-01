@@ -107,6 +107,9 @@ private:
     QByteArray contentHash(const QString &modelName, QSet<QString> &visited) const;
     void       storePreview(int index, const QImage &image);
     void       updatePreviews();
+    // pages of several models: the page that gets the steps of the other submodels
+    bool       joinSelection(QTreeWidgetItem *&target, QList<QPair<QString, bool>> &submodels) const;
+    void       joinSubmodels(const QTreeWidgetItem *target, const QList<QPair<QString, bool>> &submodels);
     bool       applyEdits(const QList<LineEdit> &edits, const QString &name);
     void       placeAt(QTreeWidgetItem *model, int index, const QList<QTreeWidgetItem *> &submodels);
     int        targetLine(QTreeWidgetItem *model, int index) const;

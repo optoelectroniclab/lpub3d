@@ -570,6 +570,7 @@ HEADERS += \
     maincolor.h \
     covermodel.h \
     coverinserts.h \
+    joinedpages.h \
     exportbackground.h \
     viewsection.h \
     stepparts.h \
@@ -718,6 +719,7 @@ SOURCES += \
     maincolor.cpp \
     covermodel.cpp \
     coverinserts.cpp \
+    joinedpages.cpp \
     exportbackground.cpp \
     viewsection.cpp \
     plilayout.cpp \

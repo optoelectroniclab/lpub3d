@@ -495,10 +495,20 @@ QList<QPair<QString, bool>> SubmodelPages::submodelsForFront(const ModelSource &
     };
     traverse(topModel);
 
+    // the steps of some submodels are on a page of another model
+    QSet<QString> joined;
+    QStringList all = finished;
+    all << topModel;
+    for (const QString &id : all) {
+        const QStringList lines = source.lines(names.contains(id) ? names[id].first : id);
+        for (const JoinedSubmodel &block : joinedSubmodels(lines, 0, lines.size() - 1))
+            joined.insert(block.submodel.toLower() + (block.mirrored ? QLatin1String(";1") : QLatin1String(";0")));
+    }
+
     // submodels that are only used in one other submodel stay with it
     QList<QPair<QString, bool>> result;
     for (const QString &id : finished)
-        if (parents[id].size() > 1 || parents[id].contains(topModel.toLower()))
+        if (!joined.contains(id) && (parents[id].size() > 1 || parents[id].contains(topModel.toLower())))
             result << names[id];
     return result;
 }
@@ -580,10 +590,15 @@ QList<LineEdit> SubmodelPages::unplaceSubmodel(const QStringList &models, const 
     QList<LineEdit> edits;
     for (const QString &model : models) {
         const QStringList lines = source.lines(model);
+        const QList<JoinedSubmodel> joined = joinedSubmodels(lines, 0, lines.size() - 1);
+        const auto isJoined = [&joined](int line) {
+            return std::any_of(joined.begin(), joined.end(), [line](const JoinedSubmodel &block) {
+                return block.top < line && line < block.bottom; });
+        };
         for (int i = lines.size() - 1; i >= 0; i--) {
             QString name;
             bool mirror = false;
-            if (parseCommand(lines[i], name, mirror) &&
+            if (parseCommand(lines[i], name, mirror) && !isJoined(i) &&
                 (submodel.isEmpty() || (mirror == mirrored && name.compare(submodel, Qt::CaseInsensitive) == 0)))
                 edits << LineEdit{ LineEdit::Delete, model, i, QString() };
         }
@@ -865,15 +880,18 @@ QList<LineEdit> SubmodelPages::mergePages(const ModelSource &source, const QStri
     bottom = qMin(bottom, end - 1);
 
     QStringList commands, steps;
+    bool callout = false;
     for (int i = top; i <= bottom; i++) {
         const QStringList argv = lpubArguments(before[i]);
+        if (startsWith(argv, {"CALLOUT", "BEGIN"}) || startsWith(argv, {"CALLOUT", "END"}))
+            callout = argv[1] == QLatin1String("BEGIN");
         if (startsWith(argv, {"INSERT"}) && argv.size() > 1 &&
             (argv[1] == QLatin1String("PAGE")  || argv[1] == QLatin1String("COVER_PAGE") ||
              argv[1] == QLatin1String("MODEL") || argv[1] == QLatin1String("DISPLAY_MODEL"))) {
             error = trText("Cover pages, inserted pages and display model pages cannot be merged.");
             return QList<LineEdit>();
         }
-        if (startsWith(argv, {"SUBMODEL_PAGES"}))
+        if (startsWith(argv, {"SUBMODEL_PAGES"}) && !callout)
             commands << before[i];      // the submodels are built before the merged page
         else if (!isMultiStep(before[i], "BEGIN") && !isMultiStep(before[i], "END"))
             steps << before[i];
@@ -889,6 +907,367 @@ QList<LineEdit> SubmodelPages::mergePages(const ModelSource &source, const QStri
     after << commands << QLatin1String("0 !LPUB MULTI_STEP BEGIN") << steps << QLatin1String("0 !LPUB MULTI_STEP END");
     after << before.mid(bottom + 1);
     return difference(modelName, before, after);
+}
+
+namespace {
+
+/* the callout of a line, to skip the callouts within a model */
+class CalloutFilter
+{
+public:
+    bool inside(const QString &line)
+    {
+        const QStringList argv = lpubArguments(line);
+        if (startsWith(argv, {"CALLOUT", "BEGIN"}))
+            return mInside = true;
+        const bool result = mInside;
+        if (startsWith(argv, {"CALLOUT", "END"}))
+            mInside = false;
+        return result;
+    }
+private:
+    bool mInside = false;
+};
+
+bool isPartLine(const QString &line)
+{
+    const QString text = line.trimmed();
+    return text.size() > 1 && text[0] >= QLatin1Char('1') && text[0] <= QLatin1Char('5') && text[1].isSpace();
+}
+
+/* the text after the last word of a setting, e.g. of ASSEM MODEL_SCALE, without LOCAL and GLOBAL */
+QString settingValue(const QString &line, int words)
+{
+    QStringList argv = lpubArguments(line).mid(words);
+    argv.removeAll(QLatin1String("LOCAL"));
+    argv.removeAll(QLatin1String("GLOBAL"));
+    return argv.join(QLatin1Char(' '));
+}
+
+/* value of [MULTI_STEP] ASSEM name at the first step in the lines top..bottom, empty if it was never set */
+QString assemblySetting(const QStringList &lines, int top, int bottom, bool group, const char *name)
+{
+    QString lasting, local;
+    CalloutFilter callouts;
+    for (int i = 0; i <= bottom && i < lines.size(); i++) {
+        if (callouts.inside(lines[i]))
+            continue;
+        if (i >= top && SubmodelPages::isStep(lines[i]))
+            break;
+        QStringList argv = lpubArguments(lines[i]);
+        if (group != startsWith(argv, {"MULTI_STEP"}))
+            continue;
+        if (group)
+            argv.removeFirst();
+        if (!startsWith(argv, {"ASSEM", name}))
+            continue;
+        const QString value = settingValue(lines[i], group ? 3 : 2);
+        if (!argv.contains(QLatin1String("LOCAL")))
+            lasting = value;
+        else if (i >= top)
+            local = value;
+    }
+    return local.isEmpty() ? lasting : local;
+}
+
+/* the command with another group of settings, e.g. CALLOUT instead of MULTI_STEP. Empty: without */
+QString withGroup(const QString &line, const QString &oldGroup, const QString &newGroup)
+{
+    QString result = line;
+    const QRegularExpression rx(QString("^(\\s*0\\s+!?LPUB\\s+)%1").arg(oldGroup.isEmpty() ? QString() : oldGroup + "\\s+"));
+    result.replace(rx, newGroup.isEmpty() ? QString("\\1") : QString("\\1%1 ").arg(newGroup));
+    return result;
+}
+
+const int StepsPerRow = 6;
+
+/* the steps of a model for a callout */
+QStringList stepsForCallout(const QStringList &lines)
+{
+    QStringList result;
+    CalloutFilter callouts;
+    bool divider = false;
+    for (const QString &line : lines) {
+        const QStringList argv = lpubArguments(line);
+        if (callouts.inside(line) || argv.isEmpty() || argv.contains(QLatin1String("GLOBAL"))) {
+            result << line;
+        } else if (startsWith(argv, {"MULTI_STEP"})) {
+            const QString what = argv.value(1);
+            if (startsWith(argv, {"MULTI_STEP", "ASSEM", "MODEL_SCALE"}))
+                continue;
+            divider |= what == QLatin1String("DIVIDER");
+            if (what == QLatin1String("ASSEM") || what.startsWith(QLatin1String("DIVIDER")) ||
+                what == QLatin1String("STEP_NUMBER") || what == QLatin1String("SEPARATOR"))
+                result << withGroup(line, "MULTI_STEP", "CALLOUT");
+        } else if (startsWith(argv, {"ASSEM", "MODEL_SCALE"}) || startsWith(argv, {"CALLOUT", "ASSEM", "MODEL_SCALE"})) {
+            continue;                       // all steps on the page have the same scale
+        } else if (startsWith(argv, {"ASSEM"}) && argv.value(1) != QLatin1String("PLACEMENT")) {
+            result << withGroup(line, QString(), "CALLOUT");
+        } else {
+            divider |= startsWith(argv, {"CALLOUT", "DIVIDER"});
+            result << line;
+        }
+    }
+
+    // rows of steps
+    QList<int> ends;
+    bool parts = false;
+    for (int i = 0; i < result.size(); i++) {
+        parts |= isPartLine(result[i]);
+        if (parts && SubmodelPages::isStep(result[i])) {
+            ends << i;
+            parts = false;
+        }
+    }
+    const int steps = ends.size() + parts;
+    if (!divider && steps > StepsPerRow) {
+        const int rows = (steps + StepsPerRow - 1) / StepsPerRow;
+        const int perRow = (steps + rows - 1) / rows;
+        for (int i = ((steps - 1) / perRow) * perRow; i > 0; i -= perRow)
+            result.insert(ends[i - 1] + 1, QLatin1String("0 !LPUB CALLOUT DIVIDER"));
+    }
+    return result;
+}
+
+} // namespace
+
+QList<JoinedSubmodel> SubmodelPages::joinedSubmodels(const QStringList &lines, int first, int last)
+{
+    QList<JoinedSubmodel> result;
+    JoinedSubmodel current;
+    for (int i = qMax(0, first); i <= last && i < lines.size(); i++) {
+        const QStringList argv = lpubArguments(lines[i]);
+        if (startsWith(argv, {"CALLOUT", "BEGIN"})) {
+            current = JoinedSubmodel();
+            current.top = argv.size() == 2 ? i : -1;
+        } else if (startsWith(argv, {"CALLOUT", "END"})) {
+            current.bottom = i;
+            if (current.top >= 0 && !current.submodel.isEmpty())
+                result << current;
+            current = JoinedSubmodel();
+        } else if (current.top >= 0) {
+            parseCommand(lines[i], current.submodel, current.mirrored);
+        }
+    }
+    return result;
+}
+
+bool SubmodelPages::containsSubmodel(const ModelSource &source, const QString &modelName, const QString &submodel)
+{
+    QSet<QString> visited;
+    std::function<bool(const QString &)> contains = [&](const QString &model) {
+        visited.insert(model.toLower());
+        const QStringList lines = source.lines(model);
+        for (const QString &line : lines) {
+            const QStringList part = line.trimmed().startsWith(QLatin1Char('1')) ? tokens(line) : QStringList();
+            if (part.size() != 15 || !source.isSubmodel(part[14]))
+                continue;
+            if (part[14].compare(submodel, Qt::CaseInsensitive) == 0 ||
+                (!visited.contains(part[14].toLower()) && contains(part[14])))
+                return true;
+        }
+        return false;
+    };
+    return contains(modelName);
+}
+
+QList<LineEdit> SubmodelPages::joinSubmodels(const ModelSource &source, const QStringList &models, const QString &modelName,
+                                             int top, int bottom, const QList<QPair<QString, bool>> &submodels, QString &error)
+{
+    error.clear();
+    top = qMax(top, firstContentLine(source, modelName));
+
+    // one step group for the page, this also refuses cover pages and the like
+    QStringList lines = source.lines(modelName);
+    bottom = qMin(bottom, endOfContent(lines) - 1);
+    bool group = false;
+    for (int i = top; i <= bottom; i++)
+        group |= isMultiStep(lines[i], "BEGIN");
+    const QString scale  = assemblySetting(lines, top, bottom, group, "MODEL_SCALE");
+    const QString angles = assemblySetting(lines, top, bottom, group, "CAMERA_ANGLES");
+    const QList<LineEdit> merge = mergePages(source, modelName, top, bottom, error);
+    if (!error.isEmpty() || submodels.isEmpty())
+        return QList<LineEdit>();
+    if (!group) {
+        const int size = lines.size();
+        apply(merge, modelName, lines);
+        bottom += lines.size() - size;
+    }
+    int begin = top;
+    while (begin <= bottom && !isMultiStep(lines[begin], "BEGIN"))
+        begin++;
+    if (!group) {
+        QStringList settings;
+        if (!scale.isEmpty())
+            settings << QString("0 !LPUB MULTI_STEP ASSEM MODEL_SCALE LOCAL %1").arg(scale);
+        if (!angles.isEmpty())
+            settings << QString("0 !LPUB MULTI_STEP ASSEM CAMERA_ANGLES LOCAL %1").arg(angles);
+        for (const QString &line : settings) {
+            lines.insert(begin + 1, line);
+            bottom++;
+        }
+    }
+
+    // the callouts belong to the last step with parts
+    CalloutFilter callouts;
+    int step = -1;
+    bool parts = false;
+    for (int i = begin; i <= bottom; i++) {
+        parts |= !callouts.inside(lines[i]) && isPartLine(lines[i]);
+        if (parts && isStep(lines[i])) {
+            step = i;
+            parts = false;
+        }
+    }
+    if (step < 0) {
+        error = trText("The steps of a submodel can only be added to a page with steps.");
+        return QList<LineEdit>();
+    }
+    static const char *places[] = { "BOTTOM CENTER", "TOP CENTER", "RIGHT CENTER", "LEFT CENTER" };
+    int count = joinedSubmodels(lines, begin, bottom).size();
+    QStringList blocks;
+    for (const auto &submodel : submodels) {
+        blocks << "0 !LPUB CALLOUT BEGIN" << "0 !LPUB CALLOUT ALLOC LOCAL HORIZONTAL"
+               << QString("0 !LPUB CALLOUT ASSEM MODEL_SCALE %1").arg(scale.isEmpty() ? QString("1.0000") : scale)
+               << QString("0 !LPUB CALLOUT PLACEMENT LOCAL %1 MULTI_STEP OUTSIDE").arg(places[count++ % 4])
+               << command(submodel.first, submodel.second) << "0 !LPUB CALLOUT END";
+    }
+    for (int i = 0; i < blocks.size(); i++)
+        lines.insert(step + i, blocks[i]);
+    const int blocksTop = step, blocksBottom = step + int(blocks.size()) - 1;
+
+    // submodels that are only used in the joined submodels are built before this page
+    QStringList before;
+    for (const auto &submodel : submodels) {
+        const QStringList content = source.lines(submodel.first);
+        for (const SubmodelUsage &usage : usages(source, submodel.first, 0, content.size())) {
+            if (usage.use == SubmodelUseSteps || usage.submodel.compare(modelName, Qt::CaseInsensitive) == 0)
+                continue;
+            bool other = false;
+            for (const QString &model : models) {
+                const QStringList text = source.lines(model);
+                for (const QString &line : text) {
+                    QString name;
+                    bool mirrored = false;
+                    other |= parseCommand(line, name, mirrored) && mirrored == usage.mirrored &&
+                             name.compare(usage.submodel, Qt::CaseInsensitive) == 0;
+                }
+                if (model.compare(submodel.first, Qt::CaseInsensitive) == 0)
+                    continue;
+                for (const SubmodelUsage &use : usages(source, model, 0, text.size()))
+                    other |= use.use != SubmodelUseSteps && use.mirrored == usage.mirrored &&
+                             use.submodel.compare(usage.submodel, Qt::CaseInsensitive) == 0;
+            }
+            const QString line = command(usage.submodel, usage.mirrored);
+            if (!other && !before.contains(line))
+                before << line;
+        }
+    }
+
+    QList<LineEdit> edits;
+    for (const QString &model : models) {
+        const bool host = model.compare(modelName, Qt::CaseInsensitive) == 0;
+        const QStringList old = source.lines(model);
+        QStringList text = host ? lines : old;
+        // the submodels may have had other positions
+        for (int i = text.size() - 1; i >= 0; i--) {
+            QString name;
+            bool mirrored = false;
+            if ((host && i >= blocksTop && i <= blocksBottom) || !parseCommand(text[i], name, mirrored))
+                continue;
+            for (const auto &submodel : submodels) {
+                if (submodel.second == mirrored && name.compare(submodel.first, Qt::CaseInsensitive) == 0) {
+                    text.removeAt(i);
+                    begin -= host && i < begin;
+                    break;
+                }
+            }
+        }
+        if (host) {
+            for (int i = 0; i < before.size(); i++)
+                text.insert(begin + i, before[i]);
+        } else {
+            for (const auto &submodel : submodels) {
+                if (model.compare(submodel.first, Qt::CaseInsensitive) == 0) {
+                    text = stepsForCallout(text);
+                    break;
+                }
+            }
+        }
+        edits << difference(model, old, text);
+    }
+    return edits;
+}
+
+QList<LineEdit> SubmodelPages::separateSubmodels(const ModelSource &source, const QString &modelName, int top, int bottom)
+{
+    const QStringList before = source.lines(modelName);
+    const QList<JoinedSubmodel> joined = joinedSubmodels(before, top, bottom);
+    QList<LineEdit> edits;
+    QSet<QString> done;
+    for (const JoinedSubmodel &block : joined) {
+        if (done.contains(block.submodel.toLower()))
+            continue;
+        done.insert(block.submodel.toLower());
+        QString scale;
+        for (int i = block.top; i <= block.bottom; i++)
+            if (startsWith(lpubArguments(before[i]), {"CALLOUT", "ASSEM", "MODEL_SCALE"}))
+                scale = settingValue(before[i], 3);
+
+        const QStringList old = source.lines(block.submodel);
+        const int first = firstContentLine(source, block.submodel);
+        int end = endOfContent(old);
+        QStringList text = old;
+        if (end > first && !isStep(text[end - 1]))
+            text.insert(end++, QLatin1String("0 STEP"));
+        int steps = 0;
+        bool parts = false;
+        for (int i = first; i < end; i++) {
+            parts |= isPartLine(text[i]);
+            if (parts && isStep(text[i])) {
+                steps++;
+                parts = false;
+            }
+        }
+        const QString group = steps > 1 ? QString("MULTI_STEP") : QString();
+        QStringList result = text.mid(0, first);
+        if (steps > 1)
+            result << "0 !LPUB MULTI_STEP BEGIN" << "0 !LPUB MULTI_STEP ALLOC HORIZONTAL";
+        CalloutFilter callouts;
+        bool begin = true;
+        for (int i = first; i < end; i++) {
+            const QStringList argv = lpubArguments(text[i]);
+            const bool divider = startsWith(argv, {"CALLOUT"}) && argv.value(1).startsWith(QLatin1String("DIVIDER"));
+            if (begin && !divider && !scale.isEmpty()) {
+                result << withGroup("0 !LPUB ASSEM MODEL_SCALE LOCAL " + scale, QString(), group);
+                begin = false;
+            }
+            const bool own = !callouts.inside(text[i]) && startsWith(argv, {"CALLOUT"}) && !argv.contains(QLatin1String("GLOBAL"));
+            if (!own)
+                result << text[i];
+            else if (steps > 1 || !divider)
+                result << withGroup(text[i], "CALLOUT", group);
+            begin |= isStep(text[i]) && i + 1 < end;
+        }
+        if (steps > 1)
+            result << "0 !LPUB MULTI_STEP END";
+        edits << difference(block.submodel, old, result + text.mid(end));
+    }
+
+    // the callouts, and the step group if it was only made for them
+    QStringList lines = before;
+    bottom = qMin(bottom, int(lines.size()) - 1);
+    for (int k = joined.size() - 1; k >= 0; k--) {
+        for (int i = joined[k].bottom; i >= joined[k].top; i--) {
+            lines.removeAt(i);
+            bottom--;
+        }
+    }
+    if (!joined.isEmpty() && pageContent(source, modelName, top, bottom).steps == 1)
+        for (int i = bottom; i >= top; i--)
+            if (isMultiStep(lines[i], "BEGIN") || isMultiStep(lines[i], "END") || isMultiStep(lines[i], "ASSEM"))
+                lines.removeAt(i);
+    return edits + difference(modelName, before, lines);
 }
 
 QList<LineEdit> SubmodelPages::splitPage(const ModelSource &source, const QString &modelName,

@@ -100,6 +100,16 @@ private:
     QHash<QString, SubmodelPlacement> mPlacements;
 };
 
+/* The steps of a submodel on a page of a model that does not use it there, see joinedpages.h */
+
+struct JoinedSubmodel
+{
+    int     top    = -1;               // CALLOUT BEGIN and END
+    int     bottom = -1;
+    QString submodel;
+    bool    mirrored = false;
+};
+
 /* The pages of the instructions in reading order. The records are made while the pages are counted. */
 
 class PageStructure
@@ -173,6 +183,12 @@ namespace SubmodelPages
     /* uses of a submodel in all models */
     QList<SubmodelUsage> allUsages(const ModelSource &source, const QStringList &models, const QString &submodel);
 
+    /* submodels whose steps are shown in the lines first..last (last is included) without using them */
+    QList<JoinedSubmodel> joinedSubmodels(const QStringList &lines, int first, int last);
+
+    /* true if the model contains the submodel, also within other submodels */
+    bool containsSubmodel(const ModelSource &source, const QString &modelName, const QString &submodel);
+
     /* What is on a page, the steps have the numbers of the model */
     struct PageContent
     {
@@ -226,6 +242,13 @@ namespace SubmodelPages
     /* Put the steps of consecutive pages, lines top..bottom, on one page */
     QList<LineEdit> mergePages(const ModelSource &source, const QString &modelName,
                                int top, int bottom, QString &error);
+
+    /* Show all steps of the submodels (name, mirrored) on the page with the lines top..bottom */
+    QList<LineEdit> joinSubmodels(const ModelSource &source, const QStringList &models, const QString &modelName,
+                                  int top, int bottom, const QList<QPair<QString, bool>> &submodels, QString &error);
+
+    /* Give the joined submodels in the lines top..bottom pages of their own again */
+    QList<LineEdit> separateSubmodels(const ModelSource &source, const QString &modelName, int top, int bottom);
 
     /* Give every step of a page its own page */
     QList<LineEdit> splitPage(const ModelSource &source, const QString &modelName,

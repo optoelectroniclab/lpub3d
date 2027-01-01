@@ -30,6 +30,7 @@
 #include <functional>
 
 #include "lpub.h"
+#include "joinedpages.h"
 #include "pagecount.h"
 #include "submodelusage.h"
 
@@ -173,9 +174,9 @@ PageOverview::PageOverview(QWidget *parent) : QWidget(parent)
                                 tr("Assemble every submodel right before the step that uses it"),
                                 &PageOverview::defaultOrder);
     toolBar->addSeparator();
-    mMerge          = addAction(tr("Merge Pages"), tr("Put the steps of the selected pages on one page"),
+    mMerge          = addAction(tr("Merge Pages"), tr("Put the steps of the selected pages on one page, also those of different submodels"),
                                 &PageOverview::mergePages);
-    mSplit          = addAction(tr("Split Page"), tr("Give every step of the selected page its own page"),
+    mSplit          = addAction(tr("Split Page"), tr("Give every step of the selected page its own page, or every submodel if the page shows steps of several ones"),
                                 &PageOverview::splitPage);
 
     mTree = new PageTree(this);
@@ -289,6 +290,8 @@ QString PageOverview::pageText(int index) const
         text += "\n" + tr("Steps %1 - %2").arg(content.firstStep).arg(content.lastStep);
 
     const QList<SubmodelUsage> usages = SubmodelPages::usages(source, modelName, page.top, page.bottom + 1);
+    for (const JoinedSubmodel &joined : SubmodelPages::joinedSubmodels(source.lines(modelName), page.top, page.bottom))
+        text += "\n" + tr("and the steps of %1").arg(SubmodelUsages::title(joined.submodel));
     for (const SubmodelUsage &usage : usages) {
         text += "\n" + tr("+ %1").arg(SubmodelUsages::title(usage.submodel));
         if (usage.count > 1)
@@ -442,6 +445,8 @@ QByteArray PageOverview::previewKey(int index, bool exact) const
         QSet<QString> visited;
         for (const SubmodelUsage &usage : SubmodelPages::usages(source, model.modelName, 0, page.bottom + 1))
             hash.addData(contentHash(usage.submodel, visited));
+        for (const JoinedSubmodel &joined : SubmodelPages::joinedSubmodels(lines, page.top, page.bottom))
+            hash.addData(contentHash(joined.submodel, visited));
     }
     return hash.result();
 }
@@ -549,12 +554,16 @@ QList<QTreeWidgetItem *> PageOverview::selectedPages() const
 void PageOverview::updateActions()
 {
     const QList<QTreeWidgetItem *> pages = selectedPages();
-    mMerge->setEnabled(pages.size() > 1);
+    QTreeWidgetItem *target = nullptr;
+    QList<QPair<QString, bool>> joined;
+    mMerge->setEnabled(pages.size() > 1 || joinSelection(target, joined));
     bool split = false;
     if (pages.size() == 1) {
         const PageStructure::Page &p = page(pages.first());
         split = SubmodelPages::pageContent(LDrawModelSource(&lpub->ldrawFile),
-                                           mStructure.models()[p.model].modelName, p.top, p.bottom).steps > 1;
+                                           mStructure.models()[p.model].modelName, p.top, p.bottom).steps > 1 ||
+                !SubmodelPages::joinedSubmodels(lpub->ldrawFile.contents(mStructure.models()[p.model].modelName),
+                                                p.top, p.bottom).isEmpty();
     }
     mSplit->setEnabled(split);
     const bool submodels = !selectedSubmodels().isEmpty();
@@ -567,8 +576,8 @@ void PageOverview::updateActions()
     mDefaultOrder->setEnabled(std::any_of(mStructure.models().begin(), mStructure.models().end(),
                                           [](const PageStructure::Model &m) { return m.placed; }));
     mInfo->setText(mStructure.pages().isEmpty() ? tr("Open a model file to see its pages.")
-                                                : tr("Drag pages or submodels to move them. Drop a page on another page of "
-                                                     "the same model to merge them."));
+                                                : tr("Drag pages or submodels to move them. Drop a page or a submodel on "
+                                                     "another page to merge them."));
 }
 
 bool PageOverview::applyEdits(const QList<LineEdit> &edits, const QString &name)
@@ -627,9 +636,78 @@ void PageOverview::mergeRange(const QString &modelName, int top, int bottom)
 
 void PageOverview::mergePages()
 {
+    QTreeWidgetItem *target = nullptr;
+    QList<QPair<QString, bool>> submodels;
+    if (joinSelection(target, submodels)) {
+        joinSubmodels(target, submodels);
+        return;
+    }
     const QList<QTreeWidgetItem *> pages = selectedPages();
     if (pages.size() > 1)
         mergeRange(model(pages.first()->parent()).modelName, page(pages.first()).top, page(pages.last()).bottom);
+}
+
+bool PageOverview::joinSelection(QTreeWidgetItem *&target, QList<QPair<QString, bool>> &submodels) const
+{
+    // the models of the selected items, and their last selected page
+    QList<QTreeWidgetItem *> models, pages;
+    for (QTreeWidgetItemIterator it(mTree); *it; ++it) {
+        if (!(*it)->isSelected())
+            continue;
+        QTreeWidgetItem *item = (*it)->type() == PageItem ? (*it)->parent() : *it;
+        if ((*it)->type() == ModelItem && !item->parent())
+            return false;
+        int index = models.indexOf(item);
+        if (index < 0) {
+            index = models.size();
+            models << item;
+            pages << nullptr;
+        }
+        if ((*it)->type() == PageItem) {
+            if (pages[index] && !item->parent())
+                return false;               // only one page of the main model
+            pages[index] = *it;
+        }
+    }
+    if (models.size() < 2)
+        return false;
+
+    // on a page of the model that is not in one of the others
+    const LDrawModelSource source(&lpub->ldrawFile);
+    int host = -1;
+    for (int i = 0; i < models.size() && host < 0; i++) {
+        bool inOther = false;
+        for (QTreeWidgetItem *other : models)
+            inOther |= other != models[i] && SubmodelPages::containsSubmodel(source, model(other).modelName, model(models[i]).modelName);
+        if (!inOther)
+            host = i;
+    }
+    if (host < 0)
+        return false;
+    target = pages[host];
+    for (int i = models[host]->childCount() - 1; i >= 0 && !target; i--)
+        if (models[host]->child(i)->type() == PageItem)
+            target = models[host]->child(i);
+    for (int i = 0; i < models.size(); i++)
+        if (i != host)
+            submodels << qMakePair(model(models[i]).modelName, model(models[i]).mirrored);
+    return target;
+}
+
+void PageOverview::joinSubmodels(const QTreeWidgetItem *target, const QList<QPair<QString, bool>> &submodels)
+{
+    const PageStructure::Page p = page(target);
+    const QString modelName = mStructure.models()[p.model].modelName;
+    const LDrawModelSource source(&lpub->ldrawFile);
+    QString error;
+    for (const auto &submodel : submodels)
+        if (submodel.first.compare(modelName, Qt::CaseInsensitive) == 0 ||
+            SubmodelPages::containsSubmodel(source, submodel.first, modelName))
+            error = tr("%1 cannot be shown on a page of its own parts.").arg(SubmodelUsages::title(submodel.first));
+    if (error.isEmpty())
+        JoinedPages::join(modelName, p.top, p.bottom, submodels, error);
+    if (!error.isEmpty())
+        QMessageBox::information(this, tr("Page Overview"), error);
 }
 
 void PageOverview::splitPage()
@@ -639,6 +717,8 @@ void PageOverview::splitPage()
         return;
     QString error;
     const PageStructure::Page p = page(pages.first());
+    if (JoinedPages::separate(mStructure.models()[p.model].modelName, p.top, p.bottom))
+        return;
     if (!applyEdits(SubmodelPages::splitPage(LDrawModelSource(&lpub->ldrawFile), mStructure.models()[p.model].modelName,
                                              p.top, p.bottom, error), "splitPage") && !error.isEmpty())
         emit gui->messageSig(LOG_WARNING, error);
@@ -765,6 +845,13 @@ void PageOverview::dropItems(QTreeWidgetItem *target, int index, QTreeWidgetItem
     for (QTreeWidgetItemIterator it(mTree); *it; ++it)
         if ((*it)->isSelected() && (*it)->type() == ModelItem && (*it)->parent())
             submodels << *it;
+    if (!submodels.isEmpty() && onto) {
+        QList<QPair<QString, bool>> names;
+        for (QTreeWidgetItem *item : submodels)
+            names << qMakePair(model(item).modelName, model(item).mirrored);
+        joinSubmodels(onto, names);
+        return;
+    }
     if (!submodels.isEmpty()) {
         placeAt(target, index, submodels);
         return;
@@ -776,6 +863,10 @@ void PageOverview::dropItems(QTreeWidgetItem *target, int index, QTreeWidgetItem
         return;
     }
     const QString modelName = model(pages.first()->parent()).modelName;
+    if (onto && model(target).modelName != modelName && model(pages.first()->parent()).parent >= 0) {
+        joinSubmodels(onto, { qMakePair(modelName, model(pages.first()->parent()).mirrored) });
+        return;
+    }
     if (model(target).modelName != modelName) {
         emit gui->messageSig(LOG_WARNING, tr("A page can only be moved within its model. "
                                              "Move the submodel to change where its pages are."));

@@ -28,6 +28,7 @@
 #include <QtWidgets>
 #include <QGraphicsView>
 
+#include "joinedpages.h"
 #include "lpub.h"
 #include "callout.h"
 #include "range.h"
@@ -161,7 +162,13 @@ void CalloutBackgroundItem::contextMenuEvent(
     }
     commonMenus.addAction(rotateAction,menu);
   }
-  commonMenus.addAction(unCalloutAction,menu);
+  QAction *ownPageAction       = nullptr;
+  if (JoinedPages::isJoined(callout)) {
+    ownPageAction              = menu.addAction(QIcon(":/resources/unpackcallout.png"),QObject::tr("Move to Its Own Page"));
+    ownPageAction->setStatusTip(QObject::tr("Show these building steps on their own page instead of together with the other steps"));
+  } else {
+    commonMenus.addAction(unCalloutAction,menu);
+  }
 
   QAction *addPointerAction    = lpub->getAct("addPointerAction.1");
   commonMenus.addAction(addPointerAction,menu);
@@ -233,6 +240,8 @@ void CalloutBackgroundItem::contextMenuEvent(
                   callout->bottomOfCallout(), 
                   &margin,false,0,false);
 
+  } else if (selectedAction == ownPageAction) {
+    JoinedPages::separate(callout);
   } else if (selectedAction == unCalloutAction) {
     removeCallout(callout->modelName(),
                   callout->topOfCallout(),

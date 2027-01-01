@@ -771,6 +771,8 @@ int Gui::drawPage(
 
         Meta &curMeta = callout ? callout->meta : steps->meta;
 
+        const SubmodelPlacement *joinedSubmodel = nullptr;
+
         RotStepData saveRotStep;
 
         QStringList tokens;
@@ -790,6 +792,13 @@ int Gui::drawPage(
         /* read the line from the ldrawFile repository */
 
             line = lpub->ldrawFile.readLine(opts.current.modelName,opts.current.lineNumber);
+
+            // SUBMODEL_PAGES command in a callout: the steps of a submodel that is no part of this step
+            if (callout) {
+                joinedSubmodel = lpub->ldrawFile.submodelPlacements().at(opts.current.modelName, opts.current.lineNumber);
+                if (joinedSubmodel)
+                    line = joinedSubmodel->usageLine;
+            }
             split(line,tokens);
         } // If we hit end of file, note end of step or if not, get the next LDraw line
 
@@ -819,7 +828,7 @@ int Gui::drawPage(
                  and we are overriding the last action, buildModTypeIgnore is set
                  so we do not render overridden types */
 
-                if (! buildModTypeIgnore) {
+                if (! buildModTypeIgnore && ! joinedSubmodel) {
                     CsiItem::partLine(line,pla,opts.current.lineNumber,OkRc);
                     partsAdded = true;
                     if (outlineSubmodel)
@@ -993,6 +1002,8 @@ int Gui::drawPage(
                         callout->meta.rotStep.clear();
                     }
                     SubmodelStack tos(opts.current.modelName,opts.current.lineNumber,opts.stepNum);
+                    if (joinedSubmodel)
+                        tos.setUsage(joinedSubmodel->usageModelName,joinedSubmodel->usageLineNumber);
                     const QString levelKey = QString("DrawPage BuildMod Key: %1, ParentModel: %2, LineNumber: %3")
                             .arg(buildMod.key,
                                  opts.current.modelName)

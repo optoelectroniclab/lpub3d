@@ -47,6 +47,8 @@ private slots:
     void moveLastPageWithoutStep();
     void deletePages();
     void ignore();
+    void join();
+    void joinSingleStep();
     void merge();
     void mergeRefusesCoverPage();
     void split();
@@ -243,6 +245,87 @@ void TestSubmodelPages::ignore()
     QCOMPARE(m.content["main.ldr"], expected);
     // nothing to do
     QVERIFY(SubmodelPages::ignoreSubmodel(m, { "main.ldr", "a.ldr" }, "a.ldr", false).isEmpty());
+}
+
+void TestSubmodelPages::join()
+{
+    Models m;
+    m.content["car.ldr"] = QStringList{ "0 car", "0 !LPUB MULTI_STEP BEGIN", "0 !LPUB MULTI_STEP ASSEM MODEL_SCALE LOCAL 1.2",
+                                        Part, "0 STEP", Part, "0 STEP", "0 !LPUB MULTI_STEP END" };
+    const QStringList trailer{ "0 trailer", "0 !LPUB MULTI_STEP BEGIN", "0 !LPUB MULTI_STEP ALLOC HORIZONTAL",
+                               "0 !LPUB MULTI_STEP ASSEM MODEL_SCALE LOCAL 0.5", "0 !LPUB MULTI_STEP ASSEM CAMERA_ANGLES LOCAL 23 45",
+                               Part, "0 STEP", "0 !LPUB MULTI_STEP ASSEM MODEL_SCALE LOCAL 0.5", use("wheel.ldr"), "0 STEP",
+                               "0 !LPUB MULTI_STEP END" };
+    m.content["trailer.ldr"] = trailer;
+    m.content["wheel.ldr"] = QStringList{ Part, "0 STEP" };
+    m.content["main.ldr"] = QStringList{ "0 main", "0 !LPUB SUBMODEL_PAGES \"trailer.ldr\"", Part, "0 STEP",
+                                         use("car.ldr"), use("trailer.ldr"), "0 STEP" };
+    const QStringList models{ "main.ldr", "car.ldr", "trailer.ldr", "wheel.ldr" };
+    QString error;
+    const QList<LineEdit> edits = SubmodelPages::joinSubmodels(m, models, "car.ldr", 0, 7, { { "trailer.ldr", false } }, error);
+    QVERIFY(error.isEmpty());
+    for (const QString &model : models)
+        m.content[model] = m.applied(edits, model);
+    QCOMPARE(m.content["car.ldr"],
+             QStringList({ "0 car", "0 !LPUB SUBMODEL_PAGES \"wheel.ldr\"", "0 !LPUB MULTI_STEP BEGIN",
+                           "0 !LPUB MULTI_STEP ASSEM MODEL_SCALE LOCAL 1.2", Part, "0 STEP", Part,
+                           "0 !LPUB CALLOUT BEGIN", "0 !LPUB CALLOUT ALLOC LOCAL HORIZONTAL",
+                           "0 !LPUB CALLOUT ASSEM MODEL_SCALE 1.2",
+                           "0 !LPUB CALLOUT PLACEMENT LOCAL BOTTOM CENTER MULTI_STEP OUTSIDE",
+                           "0 !LPUB SUBMODEL_PAGES \"trailer.ldr\"", "0 !LPUB CALLOUT END", "0 STEP", "0 !LPUB MULTI_STEP END" }));
+    QCOMPARE(m.content["trailer.ldr"],
+             QStringList({ "0 trailer", "0 !LPUB CALLOUT ASSEM CAMERA_ANGLES LOCAL 23 45", Part, "0 STEP", use("wheel.ldr"), "0 STEP" }));
+    QCOMPARE(m.content["main.ldr"].mid(0, 2), QStringList({ "0 main", Part }));
+
+    SubmodelPlacements placements;
+    placements.update(m, "main.ldr");
+    QVERIFY(placements.contains("trailer.ldr", false));
+    QVERIFY(placements.contains("wheel.ldr", false));
+    QVERIFY(placements.at("car.ldr", 11));
+
+    // the default order and the submodels at the front do not change it
+    QCOMPARE(SubmodelPages::unplaceSubmodel(models, m, QString(), false).size(), 1);
+    for (const auto &submodel : SubmodelPages::submodelsForFront(m, "main.ldr"))
+        QVERIFY(submodel.first != "trailer.ldr");
+
+    const QList<LineEdit> back = SubmodelPages::separateSubmodels(m, "car.ldr", 2, 14);
+    QCOMPARE(SubmodelPages::joinedSubmodels(m.applied(back, "car.ldr"), 0, 100).size(), 0);
+    QCOMPARE(m.applied(back, "car.ldr").size(), 9);
+    QCOMPARE(m.applied(back, "trailer.ldr"),
+             QStringList({ "0 trailer", "0 !LPUB MULTI_STEP BEGIN", "0 !LPUB MULTI_STEP ALLOC HORIZONTAL",
+                           "0 !LPUB MULTI_STEP ASSEM MODEL_SCALE LOCAL 1.2", "0 !LPUB MULTI_STEP ASSEM CAMERA_ANGLES LOCAL 23 45",
+                           Part, "0 STEP", "0 !LPUB MULTI_STEP ASSEM MODEL_SCALE LOCAL 1.2", use("wheel.ldr"), "0 STEP",
+                           "0 !LPUB MULTI_STEP END" }));
+}
+
+void TestSubmodelPages::joinSingleStep()
+{
+    Models m;
+    const QStringList car{ "0 car", "0 !LPUB ASSEM MODEL_SCALE 0.4", Part, "0 STEP", "0 !LPUB ASSEM CAMERA_ANGLES LOCAL 1 2", Part, "0 STEP" };
+    m.content["car.ldr"] = car;
+    m.content["a.ldr"] = QStringList{ "0 a" };
+    for (int i = 0; i < 8; i++)
+        m.content["a.ldr"] << Part << "0 STEP";
+    m.content["main.ldr"] = QStringList{ "0 main", use("car.ldr"), use("a.ldr"), "0 STEP" };
+    const QStringList models{ "main.ldr", "car.ldr", "a.ldr" };
+    QString error;
+    const QList<LineEdit> edits = SubmodelPages::joinSubmodels(m, models, "car.ldr", 4, 6, { { "a.ldr", false } }, error);
+    QVERIFY(error.isEmpty());
+    for (const QString &model : models)
+        m.content[model] = m.applied(edits, model);
+    QCOMPARE(m.content["car.ldr"].mid(4, 5),
+             QStringList({ "0 !LPUB MULTI_STEP BEGIN", "0 !LPUB MULTI_STEP ASSEM CAMERA_ANGLES LOCAL 1 2",
+                           "0 !LPUB MULTI_STEP ASSEM MODEL_SCALE LOCAL 0.4", "0 !LPUB ASSEM CAMERA_ANGLES LOCAL 1 2", Part }));
+    // two rows of steps
+    QCOMPARE(m.content["a.ldr"].indexOf("0 !LPUB CALLOUT DIVIDER"), 9);
+    QCOMPARE(m.content["a.ldr"].count("0 !LPUB CALLOUT DIVIDER"), 1);
+    QCOMPARE(m.applied(SubmodelPages::separateSubmodels(m, "car.ldr", 4, m.content["car.ldr"].size() - 1), "car.ldr"), car);
+
+    m.content["main.ldr"] = QStringList{ "0 main", "0 !LPUB INSERT PAGE", "0 STEP", use("car.ldr"), use("a.ldr"), "0 STEP" };
+    QVERIFY(SubmodelPages::joinSubmodels(m, models, "main.ldr", 1, 2, { { "a.ldr", false } }, error).isEmpty());
+    QVERIFY(!error.isEmpty());
+    QVERIFY(SubmodelPages::containsSubmodel(m, "main.ldr", "A.LDR"));
+    QVERIFY(!SubmodelPages::containsSubmodel(m, "a.ldr", "car.ldr"));
 }
 
 void TestSubmodelPages::merge()

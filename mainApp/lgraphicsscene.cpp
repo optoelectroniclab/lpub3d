@@ -18,6 +18,8 @@
 #include <QPainter>
 #include <QPen>
 #include <QGraphicsSceneMouseEvent>
+#include <QGraphicsView>
+#include "calloutbackgrounditem.h"
 #include "lgraphicsscene.h"
 #include "lpub_preferences.h"
 #include "positionlock.h"
@@ -382,7 +384,10 @@ void LGraphicsScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
     const auto release = [this, event]() { QGraphicsScene::mouseReleaseEvent(event); };
     const bool dragged = event->button() == Qt::LeftButton &&
                          event->scenePos() != event->buttonDownScenePos(Qt::LeftButton);
-    if (dragged && event->modifiers().testFlag(Qt::ControlModifier))
+    // a callout next to the step group is centred together with the group, which would move both
+    CalloutBackgroundItem *callout = dynamic_cast<CalloutBackgroundItem *>(mouseGrabberItem());
+    const bool nextToGroup = callout && callout->placement.value().relativeTo == StepGroupType;
+    if (dragged && (nextToGroup || event->modifiers().testFlag(Qt::ControlModifier)))
         PositionLock::dragWithoutOthers(this, mouseGrabberItem(), release);
     else
         release();

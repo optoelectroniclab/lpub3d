@@ -39,6 +39,7 @@
 #include "csiitem.h"
 #include "detailimage.h"
 #include "viewsection.h"
+#include "partmarks.h"
 #include "csiannotation.h"
 #include "dependencies.h"
 #include "metaitem.h"
@@ -1280,7 +1281,7 @@ void CsiItem::mousePressEvent(QGraphicsSceneMouseEvent *event)
     QGraphicsItem::mousePressEvent(event);
     positionChanged = false;
     position = pos();
-    if (event->button() == Qt::LeftButton && (flags() & QGraphicsItem::ItemIsMovable))
+    if (event->button() == Qt::LeftButton)
         placeGrabbers();
 
     if ( event->button() == Qt::LeftButton ) {
@@ -1396,16 +1397,18 @@ void CsiItem::updatePointers(QPoint delta)
  */
 void CsiItem::placeGrabbers()
 {
-    if (!scene() || !(flags() & QGraphicsItem::ItemIsMovable))
+    if (!scene())
         return;
 
-    const QRectF rect = mapRectToParent(boundingRect());
+    // the layout of a step group or callout sets the size and the place of its assemblies, only the edges can be moved
+    const bool movable = flags() & QGraphicsItem::ItemIsMovable;
+    const QRectF rect = frame ? frameRect : mapRectToParent(boundingRect());
     const QPointF corners[numGrabbers] = {
         rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft() };
     const int which[numGrabbers] = {
         TopLeftOutsideCorner, TopRightOutsideCorner, BottomRightOutsideCorner, BottomLeftOutsideCorner };
 
-    for (int i = 0; i < numGrabbers; i++) {
+    for (int i = 0; movable && i < numGrabbers; i++) {
         if (!grabbers[i]) {
             grabbers[i] = new Grabber(which[i], this, parentItem());
             grabbers[i]->setToolTip(tr("Drag to resize the assembly"));
@@ -1416,16 +1419,61 @@ void CsiItem::placeGrabbers()
         grabbers[i]->setPos(corners[i]);
         grabbers[i]->setVisible(isSelected());
     }
-    grabbersVisible = isSelected();
+    grabbersVisible = movable && isSelected();
+
+    if (!canMoveEdges())
+        return;
+    const QPointF middles[numEdges] = {
+        QPointF(rect.center().x(), rect.top()), QPointF(rect.right(), rect.center().y()),
+        QPointF(rect.center().x(), rect.bottom()), QPointF(rect.left(), rect.center().y()) };
+    const int whichEdge[numEdges] = { TopOutside, RightOutside, BottomOutside, LeftOutside };
+    // not if there is no space between the corners on the screen
+    const qreal zoom = scene()->views().isEmpty() ? 1.0 : qAbs(scene()->views().first()->transform().m11());
+    const bool space[2] = { rect.width() * zoom >= 36.0, rect.height() * zoom >= 36.0 };
+    for (int i = 0; i < numEdges; i++) {
+        if (!edgeGrabbers[i]) {
+            edgeGrabbers[i] = new Grabber(whichEdge[i], this, parentItem());
+            edgeGrabbers[i]->setToolTip(tr("Drag to move only this edge, the assembly keeps its size"));
+            edgeGrabbers[i]->setScreenSize();
+            if (!parentItem())
+                scene()->addItem(edgeGrabbers[i]);
+        }
+        edgeGrabbers[i]->setPos(middles[i]);
+        edgeGrabbers[i]->setVisible(isSelected() && (frame || space[i % 2]));
+    }
 }
 
 QVariant CsiItem::itemChange(GraphicsItemChange change, const QVariant &value)
 {
+    if (change == ItemSelectedChange)
+        for (Grabber *grabber : edgeGrabbers)
+            if (grabber && !value.toBool())
+                grabber->setVisible(false);
     // the size of a step group can be changed when one of its assemblies is selected
     if (change == ItemSelectedHasChanged)
         if (MultiStepRangesBackgroundItem *group = dynamic_cast<MultiStepRangesBackgroundItem *>(parentItem()))
             group->placeGrabbers();
     return ResizePixmapItem::itemChange(change, value);
+}
+
+/* the edges can be moved if the image was rendered with a known camera */
+bool CsiItem::canMoveEdges()
+{
+    if (edgesMovable < 0)
+        edgesMovable = step && Preferences::preferredRenderer == RENDERER_NATIVE &&
+                       step->csiStepMeta.cameraName.value().isEmpty() &&
+                       PartMarks::Projection::read(step->pngName).isValid();
+    return edgesMovable > 0;
+}
+
+QRectF CsiItem::imageRect()
+{
+    return mapRectToParent(QRectF(offset(), QSizeF(pixmap().size())));
+}
+
+static bool isEdge(int which)
+{
+    return which == TopOutside || which == RightOutside || which == BottomOutside || which == LeftOutside;
 }
 
 void CsiItem::whichGrabber(int which)
@@ -1434,6 +1482,10 @@ void CsiItem::whichGrabber(int which)
     position        = pos();
     sizeChanged     = false;
     oldScale        = 1.0;
+    if (isEdge(which)) {
+        frameRect = imageRect();
+        return;
+    }
     resizeBaseSize  = boundingRect().size();
 
     setTransform(QTransform()); // start unscaled
@@ -1456,6 +1508,37 @@ void CsiItem::whichGrabber(int which)
 
 void CsiItem::resize(QPointF grabbed)
 {
+    if (isEdge(selectedGrabber)) {
+        const QPointF to = parentItem() ? parentItem()->mapFromScene(grabbed) : grabbed;
+        const qreal minimum = 16.0, maximum = 4096.0;
+        switch (selectedGrabber) {
+        case TopOutside:
+            frameRect.setTop(qBound(frameRect.bottom() - maximum, to.y(), frameRect.bottom() - minimum));
+            break;
+        case BottomOutside:
+            frameRect.setBottom(qBound(frameRect.top() + minimum, to.y(), frameRect.top() + maximum));
+            break;
+        case LeftOutside:
+            frameRect.setLeft(qBound(frameRect.right() - maximum, to.x(), frameRect.right() - minimum));
+            break;
+        default: // RightOutside
+            frameRect.setRight(qBound(frameRect.left() + minimum, to.x(), frameRect.left() + maximum));
+            break;
+        }
+        if (!frame) {
+            frame = new QGraphicsRectItem(parentItem());
+            if (!parentItem())
+                scene()->addItem(frame);
+            QPen pen(Qt::black, 0/*cosmetic*/, Qt::DashLine);
+            frame->setPen(pen);
+            frame->setZValue(GRABBER_ZVALUE_DEFAULT);
+        }
+        frame->setRect(frameRect);
+        sizeChanged = true;
+        placeGrabbers();
+        return;
+    }
+
     const qreal w0 = resizeBaseSize.width();
     const qreal h0 = resizeBaseSize.height();
     if (w0 < 1.0 || h0 < 1.0)
@@ -1493,11 +1576,85 @@ void CsiItem::resize(QPointF grabbed)
     placeGrabbers();
 }
 
+/*
+ * Set the offset of the placement so that the image with a new size is at this place. Only the difference to the
+ * previous place is used, because the layout adds margins that are not known here.
+ */
+void CsiItem::setPlace(const QRectF &from, const QRectF &to)
+{
+    PlacementData data = step->csiPlacement.placement.value();
+    // the point of the image that the layout keeps if the size changes: 0 is the left or top edge, 1 the right or bottom one
+    const PlacementEnc place = data.placement, justification = data.justification;
+    const bool left = place == TopLeft || place == Left || place == BottomLeft, right  = place == TopRight   || place == Right  || place == BottomRight;
+    const bool top  = place == TopLeft || place == Top  || place == TopRight,   bottom = place == BottomLeft || place == Bottom || place == BottomRight;
+    qreal x, y;
+    if (data.preposition == Inside) {
+        x = left ? 0.0 : right  ? 1.0 : 0.5;
+        y = top  ? 0.0 : bottom ? 1.0 : 0.5;
+    } else {
+        x = left ? 1.0 : right  || place == Center ? 0.0 : justification == Center ? 0.5 : justification == Right  ? 1.0 : 0.0;
+        y = top  ? 1.0 : bottom || place == Center ? 0.0 : justification == Center ? 0.5 : justification == Bottom ? 1.0 : 0.0;
+    }
+    const QPointF move = to.topLeft() - from.topLeft() + QPointF((to.width() - from.width()) * x, (to.height() - from.height()) * y);
+    data.offsets[XX] += float(move.x() / relativeToSize[XX]);
+    data.offsets[YY] += float(move.y() / relativeToSize[YY]);
+    step->csiPlacement.placement.setValue(data);
+}
+
+/* an edge was moved: show this area of the view */
+void CsiItem::changeFrame()
+{
+    delete frame;
+    frame = nullptr;
+
+    const QRectF image = imageRect();
+    const QRect  area  = frameRect.translated(-image.topLeft()).toAlignedRect();
+    const QRect  old(QPoint(0, 0), pixmap().size());
+    const int moved = qMax(qMax(qAbs(area.left() - old.left()), qAbs(area.right()  - old.right())),
+                           qMax(qAbs(area.top()  - old.top()),  qAbs(area.bottom() - old.bottom())));
+    const ViewSection section = ViewSection::ofArea(PartMarks::Projection::read(step->pngName),
+                                                    ViewSection(step->csiStepMeta.viewSection.value()), area,
+                                                    step->csiStepMeta.modelScale.value(),
+                                                    resolutionType() == DPI ? resolution() : resolution() * 2.54f);
+    if (moved < 2 || !section.isValid()) {
+        placeGrabbers();
+        return;
+    }
+    const QStringList values = section.values();
+
+    beginMacro(QString("FrameCsi"));
+
+    if (!(flags() & QGraphicsItem::ItemIsMovable)) {
+        StepCamera::setView(this, nullptr, &values);
+        endMacro();
+        return;
+    }
+
+    // the other edges stay where they are on the page
+    setPlace(image, QRectF(area).translated(image.topLeft()));
+    updatePointers(area.topLeft());
+
+    // a line that is added must not move the line of the other change
+    const bool sectionFirst = StepCamera::hasSection(step) || step->csiPlacement.placement.here().modelName == "undefined";
+    if (sectionFirst)
+        StepCamera::setView(this, nullptr, &values);
+    changePlacementOffset(step->topOfStep(),&step->csiPlacement.placement,CsiType);
+    if (!sectionFirst)
+        StepCamera::setView(this, nullptr, &values);
+
+    endMacro();
+}
+
 void CsiItem::change()
 {
     if (!sizeChanged || !step)
         return;
     sizeChanged = false;
+
+    if (isEdge(selectedGrabber)) {
+        changeFrame();
+        return;
+    }
 
     const qreal scale = oldScale;
     oldScale = 1.0;
@@ -1511,11 +1668,7 @@ void CsiItem::change()
     beginMacro(QString("ResizeCsi"));
 
     // keep the resized assembly where it is on the page
-    PlacementData placementData = step->csiPlacement.placement.value();
-    qreal topLeft[2] = { sceneBoundingRect().left(),  sceneBoundingRect().top() };
-    qreal size[2]    = { sceneBoundingRect().width(), sceneBoundingRect().height() };
-    calcOffsets(placementData,placementData.offsets,topLeft,size);
-    step->csiPlacement.placement.setValue(placementData);
+    setPlace(QRectF(position + offset(), QSizeF(pixmap().size())), imageRect());
 
     updatePointers(QPoint(int(pos().x() - position.x()),
                           int(pos().y() - position.y())));

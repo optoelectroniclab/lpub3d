@@ -69,6 +69,9 @@ namespace StepCamera
      */
     void setView(CsiItem *item, const CameraAnglesData *angles, const QStringList *section);
 
+    /* the image of this step shows a section of the assembly that is set for this step */
+    bool hasSection(Step *step);
+
     /*
      * Add the next steps to the page. They get the angles and the size of the last step of the page,
      * the assembly images of a single step that becomes a step group are not changed.

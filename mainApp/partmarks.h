@@ -94,6 +94,9 @@ namespace PartMarks
         double visibility(const double direction[3]) const;
         /* pixel of this image for the first pixel of another image with the same camera */
         QPoint origin(const Projection &other) const;
+        /* the size of the complete view, the camera looks at its middle, and its first pixel that is in the image */
+        QSizeF viewSize() const { return mSize; }
+        QPointF topLeft() const { return mTopLeft; }
         /* the text for an image that starts at this pixel */
         QString shifted(const QPoint &origin) const;
 

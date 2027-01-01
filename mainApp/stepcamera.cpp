@@ -116,7 +116,7 @@ void setProjection(Step *step, bool individual, bool ortho)
 }
 
 /* a section of the assembly is set for this step */
-bool hasSection(Step *step)
+bool hasOwnSection(Step *step)
 {
     StringListMeta &section = step->csiStepMeta.viewSection;
     const Where here = section.here(), top = topOfSettings(step), bottom = bottomOfSettings(step);
@@ -127,7 +127,7 @@ bool hasSection(Step *step)
 /* set or remove the section of a step */
 void setSection(Step *step, const QStringList &values)
 {
-    const bool exists = hasSection(step);
+    const bool exists = hasOwnSection(step);
     StringListMeta section = step->csiStepMeta.viewSection;
     if (values.isEmpty()) {
         if (exists)
@@ -198,6 +198,11 @@ int setGroupStepLines(const QString &modelName, int first, int last, const QStri
 bool StepCamera::isOrtho(BoolMeta &projection)
 {
     return isDefined(projection) ? projection.value() : lcGetPreferences().mNativeProjection != 0;
+}
+
+bool StepCamera::hasSection(Step *step)
+{
+    return step && hasOwnSection(step);
 }
 
 void StepCamera::addNextSteps(Step *lastStep, const Where &topOfSteps, const Where &bottomOfSteps, int count)
@@ -345,7 +350,7 @@ void StepCamera::setView(CsiItem *item, const CameraAnglesData *angles, const QS
         setStepsAfter(step, *angles);
 
     // a line that is added or removed moves the lines below: first the one that is further down
-    const bool sectionFirst = section && hasSection(step) &&
+    const bool sectionFirst = section && hasOwnSection(step) &&
                               step->csiStepMeta.viewSection.here().lineNumber > step->csiStepMeta.cameraAngles.here().lineNumber;
     if (sectionFirst)
         setSection(step, *section);
@@ -395,7 +400,7 @@ void StepCamera::addToMenu(QMenu &menu, CsiItem *item)
     add(names[0], Perspective, individual && !ortho, QObject::tr("Show this step in perspective: distant parts are smaller"));
     add(names[1], Orthographic, individual && ortho, QObject::tr("Show this step without perspective: parallel edges stay parallel"));
 
-    if (hasSection(step)) {
+    if (hasOwnSection(step)) {
         QAction *whole = menu.addAction(QIcon(":/resources/scale.png"), QObject::tr("Show Whole Assembly"));
         whole->setStatusTip(QObject::tr("This image shows only a section of the assembly, show the complete assembly again"));
         whole->setProperty(CameraProperty, int(WholeAssembly));

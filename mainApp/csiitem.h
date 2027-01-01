@@ -83,7 +83,8 @@ public:
 
   virtual void change();
 
-  // resize with grabbers in the corners of the selection frame
+  // resize with grabbers in the corners of the selection frame. The grabbers in the middle of the edges move only
+  // this edge: the assembly keeps its size, the image shows less of it or has more space (see viewsection.h)
   void placeGrabbers() override;
   void whichGrabber(int which) override;
   void resize(QPointF) override;
@@ -105,6 +106,15 @@ private:
   void updatePointers(QPoint delta);
   QSizeF  resizeBaseSize;  // unscaled item size when the resize started
   QPointF resizeAnchor;    // fixed corner (parent coordinates) while resizing
+  bool    canMoveEdges();
+  void    changeFrame();
+  QRectF  imageRect();     // parent coordinates
+  void    setPlace(const QRectF &from, const QRectF &to);
+  static const int numEdges = 4;
+  Grabber *edgeGrabbers[numEdges] = { nullptr, nullptr, nullptr, nullptr };
+  QGraphicsRectItem *frame = nullptr; // the new frame while an edge is moved
+  QRectF  frameRect;
+  int     edgesMovable = -1;  // not known
   virtual void contextMenuEvent(QGraphicsSceneContextMenuEvent *event);
   virtual void mouseMoveEvent(QGraphicsSceneMouseEvent *event);
   virtual void hoverEnterEvent(QGraphicsSceneHoverEvent* event);

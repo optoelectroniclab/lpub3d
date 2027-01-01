@@ -3498,10 +3498,13 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
         ImageHeight  = int(UseImageSize ? O->PageHeight / 2 : O->PageHeight);
 
         // only a section of the assembly: the image has the size of the section
+        QRect SectionArea;
         const ViewSection Section(O->ImageType == Options::CSI && DefaultCamera ? O->ViewSection : QStringList());
         if (Section.isValid())
         {
-            const QSize SectionSize = Section.imageSize(O->ModelScale, resolutionType() == DPI ? O->Resolution : O->Resolution * 2.54f);
+            const float SectionResolution = resolutionType() == DPI ? O->Resolution : O->Resolution * 2.54f;
+            const QSize SectionSize = Section.viewSize(O->ModelScale, SectionResolution);
+            SectionArea = Section.imageArea(O->ModelScale, SectionResolution);
             ImageWidth  = SectionSize.width();
             ImageHeight = SectionSize.height();
         }
@@ -3563,7 +3566,7 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
             if (!ActiveModel->IsActive())
                 ActiveModel->CalculateStep(LC_STEP_MAX);
 
-            auto CalculateImageBounds = [&O, &UseImageSize, &Section](NativeImage& Image)
+            auto CalculateImageBounds = [&O, &UseImageSize, &Section, &SectionArea](NativeImage& Image)
             {
                 QImage& RenderedImage = Image.RenderedImage;
                 int Width  = RenderedImage.width();
@@ -3571,7 +3574,7 @@ bool Render::RenderNativeView(const NativeOptions *O, bool RenderImage/*false*/)
 
                 if (Section.isValid())
                 {
-                    Image.Bounds = RenderedImage.rect();
+                    Image.Bounds = SectionArea;
                 }
                 else if (UseImageSize)
                 {

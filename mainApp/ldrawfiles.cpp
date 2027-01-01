@@ -48,6 +48,7 @@
 
 #include "lpub.h"
 #include "ldrawfilesload.h"
+#include "pageinput.h"
 #include "QsLog.h"
 
 #include "lc_library.h"
@@ -6454,7 +6455,7 @@ void asynchronous(const QFuture<void> &future)
   QFutureWatcher<void> fw;
   QObject::connect   ( &fw, &QFutureWatcher<void>::finished, &wait, &QEventLoop::quit );
   fw.setFuture(future);
-  wait.exec();
+  wait.exec(PageInput::waitFlags());
   QObject::disconnect( &fw, &QFutureWatcher<void>::finished, &wait, &QEventLoop::quit );
 }
 
@@ -6464,7 +6465,7 @@ int asynchronous(const QFuture<int> &future)
   QFutureWatcher<int> fw;
   QObject::connect   ( &fw, &QFutureWatcher<int>::finished, &wait, &QEventLoop::quit );
   fw.setFuture(future);
-  wait.exec();
+  wait.exec(PageInput::waitFlags());
   QObject::disconnect( &fw, &QFutureWatcher<int>::finished, &wait, &QEventLoop::quit );
   return fw.result();
 }
@@ -6475,7 +6476,7 @@ QStringList asynchronous(const QFuture<QStringList> &future)
   QFutureWatcher<QStringList> fw;
   QObject::connect   ( &fw, &QFutureWatcher<QStringList>::finished, &wait, &QEventLoop::quit );
   fw.setFuture(future);
-  wait.exec();
+  wait.exec(PageInput::waitFlags());
   QObject::disconnect( &fw, &QFutureWatcher<QStringList>::finished, &wait, &QEventLoop::quit );
   return fw.result();
 }

@@ -571,6 +571,7 @@ HEADERS += \
     covermodel.h \
     coverinserts.h \
     joinedpages.h \
+    pageinput.h \
     exportbackground.h \
     viewsection.h \
     stepparts.h \
@@ -720,6 +721,7 @@ SOURCES += \
     covermodel.cpp \
     coverinserts.cpp \
     joinedpages.cpp \
+    pageinput.cpp \
     exportbackground.cpp \
     viewsection.cpp \
     plilayout.cpp \

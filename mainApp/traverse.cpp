@@ -32,6 +32,7 @@
  ***************************************************************************/
 
 #include "lpub.h"
+#include "pageinput.h"
 #include "pageoverview.h"
 #include "pagecount.h"
 #include "submodelusage.h"
@@ -5632,7 +5633,7 @@ void Gui::drawPage(DrawPageFlags &dpFlags)
             gui->enable3DActions(enable);
         } // modeGUI and not exporting
 
-        QCoreApplication::processEvents();
+        QCoreApplication::processEvents(PageInput::waitFlags());
 
         QApplication::restoreOverrideCursor();
     }
@@ -6673,7 +6674,7 @@ void Gui::writeToTmp()
           if (!Gui::ContinuousPage()) {
               emit gui->progressLabelPermSetTextSig(progressMessage);
               emit gui->progressBarPermSetValueSig(i + 1);
-              QApplication::processEvents();
+              QApplication::processEvents(PageInput::waitFlags());
           }
 
           writeToTmpFutures.append(QtConcurrent::run([message, fileName, fileType,

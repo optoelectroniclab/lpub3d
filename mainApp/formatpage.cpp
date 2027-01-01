@@ -35,6 +35,7 @@
 #include "commonmenus.h"
 #include "callout.h"
 #include "lpub.h"
+#include "pageinput.h"
 #include "ranges.h"
 #include "range.h"
 #include "step.h"
@@ -77,6 +78,7 @@
 
 void Gui::clearPage(bool clearPageBg)
 {
+    PageInput::block(gui->KpageScene);
     lpub->page.freePage();
     lpub->page.pli.clear();
     lpub->page.subModel.clear();
@@ -89,6 +91,7 @@ void Gui::clearPage(bool clearPageBg)
             gui->KpageView->pageBackgroundItem = nullptr;
         }
         gui->KpageScene->clear();
+        PageInput::unblock(gui->KpageScene);
     }
 }
 
@@ -1109,6 +1112,7 @@ int Gui::addGraphicsPageItems(
     }
 
     scene->clear();
+    PageInput::unblock(scene);
 
     // Moved from beginning of GraphicsPageItems() to reduce page update lag
 

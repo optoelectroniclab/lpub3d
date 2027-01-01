@@ -44,9 +44,11 @@ public:
 signals:
     // index: position in the children of the model item, onto: page item that the pages were dropped on
     void dropped(QTreeWidgetItem *model, int index, QTreeWidgetItem *onto);
+    void deletePressed();
 
 protected:
     void dropEvent(QDropEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
     void dragMoveEvent(QDragMoveEvent *event) override;
 
 private:
@@ -69,6 +71,8 @@ public slots:
     void defaultOrder();
     void mergePages();
     void splitPage();
+    // pages with their parts, a submodel is ignored instead
+    void deleteSelection();
 
 #ifdef GUITEST
     // select the pages with the given numbers, e.g. "3 4 5"
@@ -96,6 +100,7 @@ private:
     const PageStructure::Model &model(const QTreeWidgetItem *item) const;
 
     QList<QTreeWidgetItem *> selectedPages() const;     // in reading order, of one model
+    QList<QTreeWidgetItem *> selectedSubmodels() const; // also those of the selected pages
     QString    modelText(int index) const;
     QString    pageText(int index) const;
     QByteArray previewKey(int index, bool exact) const;
@@ -114,6 +119,7 @@ private:
     QAction       *mDefaultOrder;
     QAction       *mMerge;
     QAction       *mSplit;
+    QAction       *mDelete;
     QAction       *mAutoPreviews;
 
     PageStructure  mStructure;

@@ -40,13 +40,6 @@ int numberLine(Step *step)
 
 } // namespace
 
-int StepNumbering::numberInLine(const QString &line)
-{
-    static const QRegularExpression setting("^\\s*0\\s+!?LPUB\\s+SET_STEP_NUMBER\\s+(?:(?:LOCAL|GLOBAL)\\s+)?(\\d+)\\s*$");
-    const QRegularExpressionMatch match = setting.match(line);
-    return match.hasMatch() ? match.captured(1).toInt() : -1;
-}
-
 bool StepNumbering::isSet(Step *step)
 {
     return step && numberLine(step) >= 0;

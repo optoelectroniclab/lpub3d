@@ -12,6 +12,7 @@
 #include <QCryptographicHash>
 #include <QDropEvent>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
@@ -125,6 +126,14 @@ void PageTree::dragMoveEvent(QDragMoveEvent *event)
         event->accept();
 }
 
+void PageTree::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Delete && !(event->modifiers() & ~Qt::KeypadModifier))
+        emit deletePressed();
+    else
+        QTreeWidget::keyPressEvent(event);
+}
+
 void PageTree::dropEvent(QDropEvent *event)
 {
     QTreeWidgetItem *model = nullptr, *onto = nullptr;
@@ -170,6 +179,12 @@ PageOverview::PageOverview(QWidget *parent) : QWidget(parent)
                                 &PageOverview::splitPage);
 
     mTree = new PageTree(this);
+    mDelete = new QAction(QIcon(":/resources/deletepage.png"), tr("Delete"), this);
+    mDelete->setShortcut(QKeySequence::Delete);        // shown in the menu, the tree handles the key
+    mDelete->setShortcutContext(Qt::WidgetShortcut);
+    mDelete->setShortcutVisibleInContextMenu(true);
+    connect(mDelete, &QAction::triggered, this, &PageOverview::deleteSelection);
+    connect(mTree, &PageTree::deletePressed, mDelete, &QAction::trigger);
     connect(mTree, &PageTree::dropped, this, &PageOverview::dropItems);
     connect(mTree, &QTreeWidget::itemSelectionChanged, this, &PageOverview::updateActions);
     connect(mTree, &QTreeWidget::customContextMenuRequested, this, &PageOverview::showContextMenu);
@@ -542,6 +557,12 @@ void PageOverview::updateActions()
                                            mStructure.models()[p.model].modelName, p.top, p.bottom).steps > 1;
     }
     mSplit->setEnabled(split);
+    const bool submodels = !selectedSubmodels().isEmpty();
+    bool mainPages = false;
+    for (const QTreeWidgetItem *item : mTree->selectedItems())
+        mainPages |= item->type() == PageItem && mStructure.models()[page(item).model].parent < 0;
+    mDelete->setText(submodels && !mainPages ? tr("Delete (Ignore This Submodel)") : tr("Delete"));
+    mDelete->setEnabled(submodels || mainPages);
     mSubmodelsFirst->setEnabled(mStructure.models().size() > 1);
     mDefaultOrder->setEnabled(std::any_of(mStructure.models().begin(), mStructure.models().end(),
                                           [](const PageStructure::Model &m) { return m.placed; }));
@@ -621,6 +642,66 @@ void PageOverview::splitPage()
     if (!applyEdits(SubmodelPages::splitPage(LDrawModelSource(&lpub->ldrawFile), mStructure.models()[p.model].modelName,
                                              p.top, p.bottom, error), "splitPage") && !error.isEmpty())
         emit gui->messageSig(LOG_WARNING, error);
+}
+
+QList<QTreeWidgetItem *> PageOverview::selectedSubmodels() const
+{
+    QList<QTreeWidgetItem *> result;
+    for (QTreeWidgetItemIterator it(mTree); *it; ++it) {
+        if (!(*it)->isSelected())
+            continue;
+        QTreeWidgetItem *item = (*it)->type() == PageItem ? (*it)->parent() : *it;
+        if (item && model(item).parent >= 0 && !result.contains(item))
+            result << item;
+    }
+    return result;
+}
+
+void PageOverview::deleteSelection()
+{
+    QList<PageStructure::Page> pages;
+    int mainPages = 0;
+    for (QTreeWidgetItemIterator it(mTree); *it; ++it) {
+        if ((*it)->type() != PageItem || mStructure.models()[page(*it).model].parent >= 0)
+            continue;
+        mainPages++;
+        if ((*it)->isSelected())
+            pages << page(*it);
+    }
+    if (!pages.isEmpty() && pages.size() == mainPages) {
+        QMessageBox::information(this, tr("Page Overview"), tr("Not all pages of the main model can be deleted."));
+        return;
+    }
+
+    const LDrawModelSource source(&lpub->ldrawFile);
+    const QString mainModel = mStructure.models().isEmpty() ? QString() : mStructure.models().first().modelName;
+    std::sort(pages.begin(), pages.end(), [](const PageStructure::Page &a, const PageStructure::Page &b) { return a.top > b.top; });
+
+    // the parts would be missing in the model
+    const QStringList lines = source.lines(mainModel);
+    int parts = 0;
+    for (const PageStructure::Page &p : pages)
+        for (int i = p.top; i <= p.bottom && i < lines.size(); i++)
+            parts += lines[i].trimmed().startsWith(QLatin1String("1 "));
+    if (parts && QMessageBox::question(this, tr("Delete Pages"),
+                                       tr("This also removes everything that is added on the selected pages from the model "
+                                          "(parts and submodels: %1).\n\nDelete the pages?").arg(parts),
+                                       QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+        return;
+
+    QList<LineEdit> edits;
+    for (const PageStructure::Page &p : pages) {        // from the last to the first
+        QString error;
+        edits << SubmodelPages::deletePages(EditedModels(source, edits), mainModel, p.top, p.bottom, error);
+        if (!error.isEmpty()) {
+            QMessageBox::information(this, tr("Page Overview"), error);
+            return;
+        }
+    }
+    for (QTreeWidgetItem *item : selectedSubmodels())
+        edits << SubmodelPages::ignoreSubmodel(EditedModels(source, edits), SubmodelUsages::models(),
+                                               model(item).modelName, model(item).mirrored);
+    applyEdits(edits, "deletePages");
 }
 
 /* line for content before the item with the given index */
@@ -752,6 +833,7 @@ void PageOverview::showContextMenu(const QPoint &position)
         menu.addSeparator();
         menu.addAction(mMerge);
         menu.addAction(mSplit);
+        menu.addAction(mDelete);
         menu.addSeparator();
         const PageStructure::Page &p = page(item);
         SubmodelUsages::addToMenu(menu, mStructure.models()[p.model].modelName, p.top, p.bottom);
@@ -762,6 +844,7 @@ void PageOverview::showContextMenu(const QPoint &position)
             firstAction = menu.addAction(tr("Assemble at the Beginning"));
             defaultAction = menu.addAction(tr("Assemble Before First Use"));
             defaultAction->setEnabled(m.placed);
+            menu.addAction(mDelete);
             menu.addSeparator();
             QMenu *uses = menu.addMenu(tr("Show in All Steps That Use It As"));
             SubmodelUsages::addActions(*uses, SubmodelPages::allUsages(source, SubmodelUsages::models(), m.modelName));

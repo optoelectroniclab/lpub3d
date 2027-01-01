@@ -91,6 +91,13 @@ private:
  * Lines
  ***************************************************************************/
 
+int StepNumbering::numberInLine(const QString &line)
+{
+    static const QRegularExpression setting("^\\s*0\\s+!?LPUB\\s+SET_STEP_NUMBER\\s+(?:(?:LOCAL|GLOBAL)\\s+)?(\\d+)\\s*$");
+    const QRegularExpressionMatch match = setting.match(line);
+    return match.hasMatch() ? match.captured(1).toInt() : -1;
+}
+
 QStringList SubmodelPages::tokens(const QString &line)
 {
     QStringList result;
@@ -657,6 +664,56 @@ bool isMultiStep(const QString &line, const char *what)
     return startsWith(lpubArguments(line), {"MULTI_STEP", what});
 }
 
+/* false if the steps depend on each other so that pages cannot be moved or deleted */
+bool canRearrange(const QStringList &lines, int end, QString &error)
+{
+    for (int i = 0; i < end; i++) {
+        if (matches(lines[i], "^\\s*0\\s+BUFEXCHG\\b") ||
+            startsWith(lpubArguments(lines[i]), {"BUILD_MOD"})) {
+            error = trText("Pages of a model with buffer exchange or build modification commands cannot be moved or deleted.");
+            return false;
+        }
+        if (matches(lines[i], "^\\s*0\\s+ROTSTEP\\b.*\\bADD\\b")) {
+            error = trText("Pages of a model with additive ROTSTEP commands cannot be moved or deleted.");
+            return false;
+        }
+    }
+    return true;
+}
+
+/* give every step the wanted rotation */
+void restoreRotations(QStringList &lines, int end, const QStringList &rotations)
+{
+    QString active;
+    int step = 0;
+    for (int i = 0; i < end; i++) {
+        if (!SubmodelPages::isStep(lines[i]))
+            continue;
+        const QString wanted = rotations.value(step++);
+        const bool plain = matches(lines[i], "^\\s*0\\s+STEP\\b");
+        if (plain ? active != wanted : true) {
+            const QString line = wanted.isEmpty()
+                    ? QLatin1String(active.isEmpty() ? "0 STEP" : "0 ROTSTEP END") : wanted;
+            // keep the text of lines that already have the right effect
+            const bool ends = matches(lines[i], "^\\s*0\\s+ROTSTEP\\s+END\\b");
+            if (!(ends && wanted.isEmpty()) && lines[i].trimmed() != line)
+                lines[i] = line;
+        }
+        active = wanted;
+    }
+}
+
+/* a setting that also applies to the following pages */
+bool isLastingSetting(const QString &line)
+{
+    const QStringList argv = lpubArguments(line);
+    if (argv.isEmpty() || argv.contains(QLatin1String("LOCAL")) ||
+        argv.contains(QLatin1String("BEGIN")) || argv.contains(QLatin1String("END")))
+        return false;
+    return argv.contains(QLatin1String("GLOBAL")) || argv[0] == QLatin1String("SUBMODEL_PAGES") ||
+           matches(argv[0], "^(ASSEM|PLI|PAGE|STEP_NUMBER|RESOLUTION|CALLOUT|MULTI_STEP)$");
+}
+
 } // namespace
 
 QList<LineEdit> SubmodelPages::movePages(const ModelSource &source, const QString &modelName,
@@ -670,17 +727,8 @@ QList<LineEdit> SubmodelPages::movePages(const ModelSource &source, const QStrin
     if (target >= top && target <= bottom + 1)
         return QList<LineEdit>();   // already there
 
-    for (int i = 0; i < end; i++) {
-        if (matches(lines[i], "^\\s*0\\s+BUFEXCHG\\b") ||
-            startsWith(lpubArguments(lines[i]), {"BUILD_MOD"})) {
-            error = trText("Pages of a model with buffer exchange or build modification commands cannot be moved.");
-            return QList<LineEdit>();
-        }
-        if (matches(lines[i], "^\\s*0\\s+ROTSTEP\\b.*\\bADD\\b")) {
-            error = trText("Pages of a model with additive ROTSTEP commands cannot be moved.");
-            return QList<LineEdit>();
-        }
-    }
+    if (!canRearrange(lines, end, error))
+        return QList<LineEdit>();
 
     // every page must end with a step
     int last = end - 1;
@@ -718,26 +766,94 @@ QList<LineEdit> SubmodelPages::movePages(const ModelSource &source, const QStrin
     for (int i = 0; i < count; i++)
         rotations.insert(targetStep + i, blockRotations[i]);
 
-    // restore the rotation of every step
-    QString active;
-    int step = 0;
-    for (int i = 0; i < end; i++) {
-        if (!isStep(lines[i]))
-            continue;
-        const QString wanted = rotations.value(step++);
-        const bool plain = matches(lines[i], "^\\s*0\\s+STEP\\b");
-        if (plain ? active != wanted : true) {
-            const QString line = wanted.isEmpty()
-                    ? QLatin1String(active.isEmpty() ? "0 STEP" : "0 ROTSTEP END") : wanted;
-            // keep the text of lines that already have the right effect
-            const bool ends = matches(lines[i], "^\\s*0\\s+ROTSTEP\\s+END\\b");
-            if (!(ends && wanted.isEmpty()) && lines[i].trimmed() != line)
-                lines[i] = line;
-        }
-        active = wanted;
+    restoreRotations(lines, end, rotations);
+    return difference(modelName, before, lines);
+}
+
+QList<LineEdit> SubmodelPages::deletePages(const ModelSource &source, const QString &modelName,
+                                           int top, int bottom, QString &error)
+{
+    const QStringList before = source.lines(modelName);
+    QStringList lines = before;
+    int end = endOfContent(lines);
+    error.clear();
+    top = qMax(top, firstContentLine(source, modelName));
+    bottom = qMin(bottom, end - 1);
+    if (top > bottom || !canRearrange(lines, end, error))
+        return QList<LineEdit>();
+
+    QStringList rotations = stepRotations(lines, end);
+    const int firstStep = stepCount(lines, 0, top);
+    for (int i = stepCount(lines, top, bottom + 1); i > 0; i--)
+        rotations.removeAt(firstStep);
+
+    // settings are only needed if there is a page after them
+    QStringList kept;
+    bool callout = false, multiStep = false;
+    for (int i = top; i <= bottom && bottom + 1 < end; i++) {
+        const QStringList argv = lpubArguments(lines[i]);
+        if (startsWith(argv, {"CALLOUT", "BEGIN"}))
+            callout = true;
+        else if (startsWith(argv, {"CALLOUT", "END"}))
+            callout = false;
+        else if (isMultiStep(lines[i], "BEGIN"))
+            multiStep = true;
+        else if (isMultiStep(lines[i], "END"))
+            multiStep = false;
+        const bool block = callout || (multiStep && startsWith(argv, {"MULTI_STEP"}));
+        if (isLastingSetting(lines[i]) && (!block || argv.contains(QLatin1String("GLOBAL"))))
+            kept << lines[i];
     }
 
+    lines = lines.mid(0, top) + kept + lines.mid(bottom + 1);
+    end += kept.size() - (bottom - top + 1);
+    restoreRotations(lines, end, rotations);
     return difference(modelName, before, lines);
+}
+
+QList<LineEdit> SubmodelPages::ignoreSubmodel(const ModelSource &source, const QStringList &models,
+                                              const QString &submodel, bool mirrored)
+{
+    QList<LineEdit> edits;
+    for (const QString &model : models) {
+        const QStringList before = source.lines(model);
+        QStringList lines = before;
+        QList<int> uses;
+        PageLineFilter filter;
+        for (int i = 0; i < before.size(); i++) {
+            const QString line = before[i].trimmed();
+            if (!filter.next(line) || !line.startsWith(QLatin1Char('1')))
+                continue;
+            const QStringList part = tokens(line);
+            if (part.size() == 15 && part.last().compare(submodel, Qt::CaseInsensitive) == 0 && isMirrored(part) == mirrored)
+                uses << i;
+        }
+
+        QSet<int> obsolete;             // outlines and insets of the submodel
+        for (const SubmodelUsage &usage : usages(source, model, 0, before.size()))
+            if (usage.calloutTop >= 0 && uses.contains(usage.firstLine))
+                for (int i = usage.calloutTop; i <= usage.calloutBottom; i++)
+                    if (startsWith(lpubArguments(before[i]), {"CALLOUT"}))
+                        obsolete << i;
+
+        for (int i = before.size() - 1; i >= 0; i--) {
+            if (uses.contains(i)) {
+                lines.insert(i + 1, QLatin1String("0 !LPUB PART END"));
+                lines.insert(i, QLatin1String("0 !LPUB PART BEGIN IGN"));
+            } else if (obsolete.contains(i)) {
+                lines.removeAt(i);
+            }
+        }
+        // the pages are not placed any more
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            QString name;
+            bool mirror = false;
+            if (parseCommand(lines[i], name, mirror) && mirror == mirrored && name.compare(submodel, Qt::CaseInsensitive) == 0)
+                lines.removeAt(i);
+        }
+        edits << difference(model, before, lines);
+    }
+    return edits;
 }
 
 QList<LineEdit> SubmodelPages::mergePages(const ModelSource &source, const QString &modelName,

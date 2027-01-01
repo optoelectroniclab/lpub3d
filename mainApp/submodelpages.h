@@ -214,6 +214,15 @@ namespace SubmodelPages
     QList<LineEdit> movePages(const ModelSource &source, const QString &modelName,
                               int top, int bottom, int target, QString &error);
 
+    /* Delete the lines top..bottom (bottom included) of whole pages with their parts. The rotation of the
+     * other steps and the settings that also apply to the following pages are kept. */
+    QList<LineEdit> deletePages(const ModelSource &source, const QString &modelName,
+                                int top, int bottom, QString &error);
+
+    /* Ignore a submodel wherever it would get pages: it stays in the model but has no building steps */
+    QList<LineEdit> ignoreSubmodel(const ModelSource &source, const QStringList &models,
+                                   const QString &submodel, bool mirrored);
+
     /* Put the steps of consecutive pages, lines top..bottom, on one page */
     QList<LineEdit> mergePages(const ModelSource &source, const QString &modelName,
                                int top, int bottom, QString &error);

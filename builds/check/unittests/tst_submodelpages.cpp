@@ -45,6 +45,8 @@ private slots:
     void move();
     void moveKeepsRotation();
     void moveLastPageWithoutStep();
+    void deletePages();
+    void ignore();
     void merge();
     void mergeRefusesCoverPage();
     void split();
@@ -202,6 +204,45 @@ void TestSubmodelPages::moveLastPageWithoutStep()
     QString error;
     QCOMPARE(m.applied(SubmodelPages::movePages(m, "main.ldr", 2, 4, 0, error), "main.ldr"),
              QStringList({ "1 2", "0 STEP", "1 1", "0 STEP", "", "0 NOFILE" }));
+}
+
+void TestSubmodelPages::deletePages()
+{
+    Models m;
+    QString error;
+    m.content["main.ldr"] = QStringList{ "0 main", "0 !LPUB PAGE SIZE GLOBAL 1 1", "1 1", "0 STEP",
+                                         "0 !LPUB ASSEM MODEL_SCALE 0.5", "0 !LPUB PLI SHOW LOCAL FALSE", "1 2", "0 ROTSTEP 1 2 3 ABS",
+                                         "1 3", "0 STEP", "1 4", "0 ROTSTEP END", "0 NOFILE" };
+    // the scale and the rotation of the third step are kept
+    QCOMPARE(m.applied(SubmodelPages::deletePages(m, "main.ldr", 4, 7, error), "main.ldr"),
+             QStringList({ "0 main", "0 !LPUB PAGE SIZE GLOBAL 1 1", "1 1", "0 STEP", "0 !LPUB ASSEM MODEL_SCALE 0.5",
+                           "1 3", "0 ROTSTEP 1 2 3 ABS", "1 4", "0 ROTSTEP END", "0 NOFILE" }));
+    // the first page keeps the header
+    QCOMPARE(m.applied(SubmodelPages::deletePages(m, "main.ldr", 0, 3, error), "main.ldr").mid(0, 3),
+             QStringList({ "0 main", "0 !LPUB PAGE SIZE GLOBAL 1 1", "0 !LPUB ASSEM MODEL_SCALE 0.5" }));
+    // the last page
+    QCOMPARE(m.applied(SubmodelPages::deletePages(m, "main.ldr", 10, 12, error), "main.ldr").mid(8),
+             QStringList({ "1 3", "0 STEP", "0 NOFILE" }));
+    QVERIFY(error.isEmpty());
+    m.content["main.ldr"] = QStringList{ "0 main", "1 1", "0 BUFEXCHG A STORE", "0 STEP", "1 2", "0 STEP" };
+    QVERIFY(SubmodelPages::deletePages(m, "main.ldr", 4, 5, error).isEmpty());
+    QVERIFY(!error.isEmpty());
+}
+
+void TestSubmodelPages::ignore()
+{
+    Models m;
+    m.content["a.ldr"] = QStringList{ Part };
+    m.content["main.ldr"] = QStringList{ "0 main", "0 !LPUB SUBMODEL_PAGES \"a.ldr\"", Part, "0 STEP", use("a.ldr"), "0 STEP",
+                                         "0 !LPUB CALLOUT BEGIN", use("a.ldr"), "0 !LPUB CALLOUT END", "0 STEP",
+                                         "0 !LPUB CALLOUT BEGIN HIGHLIGHT", use("a.ldr"), "0 !LPUB CALLOUT END", "0 STEP" };
+    m.content["main.ldr"] = m.applied(SubmodelPages::ignoreSubmodel(m, { "main.ldr", "a.ldr" }, "A.LDR", false), "main.ldr");
+    const QStringList expected{ "0 main", Part, "0 STEP", "0 !LPUB PART BEGIN IGN", use("a.ldr"), "0 !LPUB PART END", "0 STEP",
+                                "0 !LPUB CALLOUT BEGIN", use("a.ldr"), "0 !LPUB CALLOUT END", "0 STEP",
+                                "0 !LPUB PART BEGIN IGN", use("a.ldr"), "0 !LPUB PART END", "0 STEP" };
+    QCOMPARE(m.content["main.ldr"], expected);
+    // nothing to do
+    QVERIFY(SubmodelPages::ignoreSubmodel(m, { "main.ldr", "a.ldr" }, "a.ldr", false).isEmpty());
 }
 
 void TestSubmodelPages::merge()

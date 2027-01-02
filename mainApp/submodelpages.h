@@ -235,6 +235,10 @@ namespace SubmodelPages
     QList<LineEdit> deletePages(const ModelSource &source, const QString &modelName,
                                 int top, int bottom, QString &error);
 
+    /* A page is hidden in exports with a HIDE_PAGE command in its lines, bottom is included */
+    bool isPageHidden(const QStringList &lines, int top, int bottom);
+    QList<LineEdit> hidePage(const ModelSource &source, const QString &modelName, int top, int bottom, bool hide);
+
     /* Ignore a submodel wherever it would get pages: it stays in the model but has no building steps */
     QList<LineEdit> ignoreSubmodel(const ModelSource &source, const QStringList &models,
                                    const QString &submodel, bool mirrored);

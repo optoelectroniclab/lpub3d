@@ -40,6 +40,7 @@
 #include <LDVQt/LDVWidget.h>
 
 #include "paths.h"
+#include "hiddenpages.h"
 #include "lpub.h"
 #include "progress_dialog.h"
 #include "pagebackgrounditem.h"
@@ -1089,6 +1090,7 @@ void Gui::exportAsPdf()
   Gui::drawPage(dpFlags);
   Gui::clearPage();
   Gui::displayPageNum = Gui::prevDisplayPageNum;
+  const HiddenPages::Export hidden;
 
   QString message = tr("instructions to pdf...");
 
@@ -1121,7 +1123,20 @@ void Gui::exportAsPdf()
           pages.append(i);
   }
   pages.erase(std::remove_if(pages.begin(),pages.end(),[](int page) { return page < 1 || page > Gui::maxPages; }),pages.end());
+  hidden.removeFrom(pages);
   const int pageCount = int(pages.size());
+
+  if (! pageCount) {
+      pdfFile.cancelWriting();
+      if (Preferences::modeGUI) {
+          QApplication::restoreOverrideCursor();
+          gui->m_progressDialog->hide();
+      }
+      emit gui->setExportingSig(false);
+      HiddenPages::Export::showNothingLeft();
+      restoreCurrentPage();
+      return;
+  }
 
   message = tr("Export %1 pages to pdf").arg(pageCount);
   emit gui->messageSig(LOG_INFO_STATUS,message);
@@ -1494,12 +1509,15 @@ void Gui::exportAs(const QString &_suffix)
   Gui::drawPage(dpFlags);
   Gui::clearPage();
   Gui::displayPageNum = Gui::prevDisplayPageNum;
+  const HiddenPages::Export hidden;
+  bool nothingLeft = false;
 
   if (Gui::processOption != EXPORT_PAGE_RANGE) {
 
       if(Gui::processOption == EXPORT_ALL_PAGES) {
           _displayPageNum = 1 + Gui::pa;
           _maxPages = Gui::maxPages;
+          nothingLeft = ! hidden.limit(_displayPageNum,_maxPages);
       }
       if (Gui::processOption == EXPORT_CURRENT_PAGE) {
           _displayPageNum = Gui::displayPageNum;
@@ -1523,6 +1541,15 @@ void Gui::exportAs(const QString &_suffix)
       }
 
       std::sort(printPages.begin(),printPages.end(),lessThan);
+      hidden.removeFrom(printPages);
+      nothingLeft = printPages.isEmpty();
+  }
+
+  if (nothingLeft) {
+      emit gui->setExportingSig(false);
+      HiddenPages::Export::showNothingLeft();
+      restoreCurrentPage();
+      return;
   }
 
   // set the file name
@@ -1627,6 +1654,9 @@ void Gui::exportAs(const QString &_suffix)
       }
 
       for (Gui::displayPageNum = _displayPageNum; Gui::displayPageNum <= _maxPages; Gui::displayPageNum++) {
+
+          if (hidden.skips(Gui::displayPageNum))
+              continue;
 
           if (! Gui::exporting()) {
               message = tr("Export to pdf terminated before completion. %1 %2 of %3 processed%%4.")
@@ -2040,6 +2070,14 @@ void Gui::Print(QPrinter* Printer)
   Gui::drawPage(dpFlags);
   Gui::clearPage();
 
+  const HiddenPages::Export hidden;
+  if (Gui::processOption != EXPORT_PAGE_RANGE && Ascending && ! hidden.limit(FromPage,ToPage)) {
+    emit setExportingSig(false);
+    HiddenPages::Export::showNothingLeft();
+    restoreCurrentPage();
+    return;
+  }
+
   // check if mixed page size and orientation
   gui->checkMixedPageSizeStatus();
 
@@ -2208,6 +2246,12 @@ void Gui::Print(QPrinter* Printer)
         else
           Page--;
 
+        // the last page of the range is never hidden
+        while (Ascending && hidden.skips(Page)) {
+          Page++;
+          Gui::displayPageNum++;
+        }
+
         bool nextPage = true;
         QPageLayout::Orientation pageOrientation = getPageOrientation(nextPage) == Landscape ? QPageLayout::Landscape : QPageLayout::Portrait;
         Printer->setPageOrientation(pageOrientation);
@@ -2237,6 +2281,22 @@ void Gui::Print(QPrinter* Printer)
       }
 
       std::sort(printPages.begin(),printPages.end(),lessThan);
+
+      hidden.removeFrom(printPages);
+      if (printPages.isEmpty()) {
+        if (preview) {
+          Gui::m_previewDialog = false;
+          exportPdf = exportPreview = false;
+        }
+        if (Preferences::modeGUI) {
+          QApplication::restoreOverrideCursor();
+          gui->m_progressDialog->hide();
+        }
+        emit gui->setExportingSig(false);
+        HiddenPages::Export::showNothingLeft();
+        restoreCurrentPage();
+        return;
+      }
 
       ToPage = printPages.last();
 

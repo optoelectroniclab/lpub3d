@@ -27,6 +27,7 @@
  ***************************************************************************/
 
 #include "covermodel.h"
+#include "hiddenpages.h"
 #include "pageinserts.h"
 #include "pagebackgrounditem.h"
 #include <QAction>
@@ -198,6 +199,7 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
   }
 
   PageInserts::addToMenu(menu);
+  HiddenPages::addToMenu(menu);
 
   QAction *backgroundAction          = lpub->getAct("backgroundAction.1");
   commonMenus.addAction(backgroundAction,menu,name);
@@ -245,7 +247,7 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
   QAction *selectedAction            = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr || CoverModel::trigger(selectedAction,page) ||
+  if (selectedAction == nullptr || HiddenPages::trigger(selectedAction) || CoverModel::trigger(selectedAction,page) ||
       PageInserts::trigger(selectedAction,page,event->scenePos()) || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction)) {
       return;
   }

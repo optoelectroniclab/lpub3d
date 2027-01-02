@@ -71,6 +71,9 @@ namespace SubmodelUsages
      * change to display the page with the same parts again. showKeptPage is called when the pages are counted.
      */
     void keepPage();
+
+    /* change lines of the models in one undo step and show the same page again, false without changes */
+    bool applyEdits(const QList<LineEdit> &edits, const QString &name);
     void showKeptPage();
 
     /* adds a submenu for every submodel used in the lines top..bottom (bottom included) of a model */

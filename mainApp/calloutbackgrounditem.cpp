@@ -29,6 +29,7 @@
 #include <QGraphicsView>
 
 #include "joinedpages.h"
+#include "hiddenpages.h"
 #include "pageinserts.h"
 #include "lpub.h"
 #include "callout.h"
@@ -198,12 +199,14 @@ void CalloutBackgroundItem::contextMenuEvent(
 
   PositionLock::addToMenu(menu,this);
 
-  if (callout->joined)
+  if (callout->joined) {
     PageInserts::addToMenu(menu);
+    HiddenPages::addToMenu(menu);
+  }
 
   QAction *selectedAction      = menu.exec(event->screenPos());
 
-  if (selectedAction == nullptr || PageInserts::trigger(selectedAction,&lpub->page,event->scenePos()) || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction)) {
+  if (selectedAction == nullptr || HiddenPages::trigger(selectedAction) || PageInserts::trigger(selectedAction,&lpub->page,event->scenePos()) || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction)) {
       return;
   } else if (selectedAction == addPointerAction) {
     int pid = callout->pointerList.size()+1;

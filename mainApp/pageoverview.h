@@ -73,6 +73,7 @@ public slots:
     void splitPage();
     // pages with their parts, a submodel is ignored instead
     void deleteSelection();
+    void hideSelection(bool hide);
 
 #ifdef GUITEST
     // select the pages with the given numbers, e.g. "3 4 5"
@@ -111,6 +112,7 @@ private:
     bool       joinSelection(QTreeWidgetItem *&target, QList<QPair<QString, bool>> &submodels) const;
     void       joinSubmodels(const QTreeWidgetItem *target, const QList<QPair<QString, bool>> &submodels);
     bool       applyEdits(const QList<LineEdit> &edits, const QString &name);
+    QList<PageStructure::Page> pagesToHide() const;
     void       placeAt(QTreeWidgetItem *model, int index, const QList<QTreeWidgetItem *> &submodels);
     int        targetLine(QTreeWidgetItem *model, int index) const;
     void       mergeRange(const QString &modelName, int top, int bottom);
@@ -123,6 +125,7 @@ private:
     QAction       *mMerge;
     QAction       *mSplit;
     QAction       *mDelete;
+    QAction       *mHide;
     QAction       *mAutoPreviews;
 
     PageStructure  mStructure;

@@ -569,6 +569,7 @@ HEADERS += \
     stepdrag.h \
     maincolor.h \
     covermodel.h \
+    hiddenpages.h \
     pageinserts.h \
     pageshapes.h \
     pageshapeitem.h \
@@ -721,6 +722,7 @@ SOURCES += \
     stepdrag.cpp \
     maincolor.cpp \
     covermodel.cpp \
+    hiddenpages.cpp \
     pageinserts.cpp \
     pageshapes.cpp \
     pageshapeitem.cpp \

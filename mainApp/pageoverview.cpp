@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <functional>
 
+#include "hiddenpages.h"
 #include "lpub.h"
 #include "joinedpages.h"
 #include "pagecount.h"
@@ -185,6 +186,10 @@ PageOverview::PageOverview(QWidget *parent) : QWidget(parent)
     mDelete->setShortcutContext(Qt::WidgetShortcut);
     mDelete->setShortcutVisibleInContextMenu(true);
     connect(mDelete, &QAction::triggered, this, &PageOverview::deleteSelection);
+    mHide = new QAction(tr("Do Not Export"), this);
+    mHide->setCheckable(true);
+    mHide->setStatusTip(tr("Leave the selected pages out when the instructions are exported or printed, the model does not change"));
+    connect(mHide, &QAction::triggered, this, &PageOverview::hideSelection);
     connect(mTree, &PageTree::deletePressed, mDelete, &QAction::trigger);
     connect(mTree, &PageTree::dropped, this, &PageOverview::dropItems);
     connect(mTree, &QTreeWidget::itemSelectionChanged, this, &PageOverview::updateActions);
@@ -280,14 +285,17 @@ QString PageOverview::pageText(int index) const
 
     QString text = tr("Page %1").arg(page.number);
     const SubmodelPages::PageContent content = SubmodelPages::pageContent(source, modelName, page.top, page.bottom);
+    const int uncounted = HiddenPages::uncountedSteps(mStructure, index);
+    if (SubmodelPages::isPageHidden(source.lines(modelName), page.top, page.bottom))
+        text += " - " + tr("not exported");
     if (content.coverPage)
         text += "\n" + tr("Cover page");
     else if (content.insertedPage)
         text += "\n" + tr("Inserted page");
     else if (content.steps == 1)
-        text += "\n" + tr("Step %1").arg(content.firstStep);
+        text += "\n" + tr("Step %1").arg(content.firstStep - uncounted);
     else if (content.steps > 1)
-        text += "\n" + tr("Steps %1 - %2").arg(content.firstStep).arg(content.lastStep);
+        text += "\n" + tr("Steps %1 - %2").arg(content.firstStep - uncounted).arg(content.lastStep - uncounted);
 
     const QList<SubmodelUsage> usages = SubmodelPages::usages(source, modelName, page.top, page.bottom + 1);
     for (const JoinedSubmodel &joined : SubmodelPages::joinedSubmodels(source.lines(modelName), page.top, page.bottom))
@@ -435,12 +443,15 @@ QByteArray PageOverview::previewKey(int index, bool exact) const
 
     QCryptographicHash hash(QCryptographicHash::Sha1);
     hash.addData((model.modelName + model.colour + (model.mirrored ? "1" : "0")).toUtf8());
-    hash.addData(lines.mid(page.top, page.bottom - page.top + 1).join('\n').toUtf8());
+    for (int i = page.top; i <= page.bottom && i < lines.size(); i++)
+        if (!lines[i].contains(QLatin1String("HIDE_PAGE")))
+            hash.addData((lines[i] + "\n").toUtf8());
     if (exact) {
         const QString top = lpub->ldrawFile.topLevelFile();
         hash.addData(source.lines(top).mid(0, SubmodelPages::firstContentLine(source, top)).join('\n').toUtf8());
         for (int i = 0; i <= page.bottom && i < lines.size(); i++)
-            if (!lines[i].contains(QLatin1String("SUBMODEL_PAGES")) && !lines[i].contains(QLatin1String("MULTI_STEP")))
+            if (!lines[i].contains(QLatin1String("SUBMODEL_PAGES")) && !lines[i].contains(QLatin1String("MULTI_STEP")) &&
+                !lines[i].contains(QLatin1String("HIDE_PAGE")))
                 hash.addData((lines[i] + "\n").toUtf8());
         QSet<QString> visited;
         for (const SubmodelUsage &usage : SubmodelPages::usages(source, model.modelName, 0, page.bottom + 1))
@@ -572,6 +583,11 @@ void PageOverview::updateActions()
         mainPages |= item->type() == PageItem && mStructure.models()[page(item).model].parent < 0;
     mDelete->setText(submodels && !mainPages ? tr("Delete (Ignore This Submodel)") : tr("Delete"));
     mDelete->setEnabled(submodels || mainPages);
+    const QList<PageStructure::Page> exported = pagesToHide();
+    mHide->setEnabled(!exported.isEmpty());
+    mHide->setChecked(!exported.isEmpty() && std::all_of(exported.begin(), exported.end(), [this](const PageStructure::Page &p) {
+        return SubmodelPages::isPageHidden(lpub->ldrawFile.contents(mStructure.models()[p.model].modelName), p.top, p.bottom);
+    }));
     mSubmodelsFirst->setEnabled(mStructure.models().size() > 1);
     mDefaultOrder->setEnabled(std::any_of(mStructure.models().begin(), mStructure.models().end(),
                                           [](const PageStructure::Model &m) { return m.placed; }));
@@ -582,21 +598,7 @@ void PageOverview::updateActions()
 
 bool PageOverview::applyEdits(const QList<LineEdit> &edits, const QString &name)
 {
-    if (edits.isEmpty())
-        return false;
-    SubmodelUsages::keepPage();
-    Gui::maxPages = -1;
-    gui->beginMacro(name);
-    for (const LineEdit &edit : edits) {
-        const Where here(edit.modelName, edit.lineNumber);
-        switch (edit.type) {
-        case LineEdit::Insert:  gui->insertLine(here, edit.line);  break;
-        case LineEdit::Replace: gui->replaceLine(here, edit.line); break;
-        case LineEdit::Delete:  gui->deleteLine(here);             break;
-        }
-    }
-    gui->endMacro();
-    return true;
+    return SubmodelUsages::applyEdits(edits, name);
 }
 
 void PageOverview::submodelsFirst()
@@ -784,6 +786,33 @@ void PageOverview::deleteSelection()
     applyEdits(edits, "deletePages");
 }
 
+/* the selected pages and those of the selected submodels, from the last to the first */
+QList<PageStructure::Page> PageOverview::pagesToHide() const
+{
+    QList<PageStructure::Page> pages;
+    for (QTreeWidgetItemIterator it(mTree); *it; ++it) {
+        if ((*it)->type() != PageItem)
+            continue;
+        bool selected = false;
+        for (const QTreeWidgetItem *item = *it; item && !selected; item = item->parent())
+            selected = item->isSelected();
+        if (selected)
+            pages << page(*it);
+    }
+    std::sort(pages.begin(), pages.end(), [](const PageStructure::Page &a, const PageStructure::Page &b) { return a.top > b.top; });
+    return pages;
+}
+
+void PageOverview::hideSelection(bool hide)
+{
+    const LDrawModelSource source(&lpub->ldrawFile);
+    QList<LineEdit> edits;
+    for (const PageStructure::Page &p : pagesToHide())
+        edits << SubmodelPages::hidePage(EditedModels(source, edits), mStructure.models()[p.model].modelName,
+                                         p.top, p.bottom, hide);
+    applyEdits(edits, "hidePages");
+}
+
 /* line for content before the item with the given index */
 int PageOverview::targetLine(QTreeWidgetItem *item, int index) const
 {
@@ -924,6 +953,7 @@ void PageOverview::showContextMenu(const QPoint &position)
         menu.addSeparator();
         menu.addAction(mMerge);
         menu.addAction(mSplit);
+        menu.addAction(mHide);
         menu.addAction(mDelete);
         menu.addSeparator();
         const PageStructure::Page &p = page(item);
@@ -935,6 +965,7 @@ void PageOverview::showContextMenu(const QPoint &position)
             firstAction = menu.addAction(tr("Assemble at the Beginning"));
             defaultAction = menu.addAction(tr("Assemble Before First Use"));
             defaultAction->setEnabled(m.placed);
+            menu.addAction(mHide);
             menu.addAction(mDelete);
             menu.addSeparator();
             QMenu *uses = menu.addMenu(tr("Show in All Steps That Use It As"));

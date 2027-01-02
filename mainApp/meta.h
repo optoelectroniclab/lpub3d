@@ -3921,6 +3921,7 @@ public:
   StringListMeta       partFrame;       // see partmarks.h
   StringListMeta       partOffset;
   StringListMeta       mainColor;       // see maincolor.h
+  RcMeta               hidePage;        // see hiddenpages.h
   NoStepMeta           nostep;
   FadeStepsMeta        fadeSteps;
   HighlightStepMeta    highlightStep;

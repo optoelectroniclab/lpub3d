@@ -1286,6 +1286,31 @@ QList<LineEdit> SubmodelPages::splitPage(const ModelSource &source, const QStrin
     return edits;
 }
 
+bool SubmodelPages::isPageHidden(const QStringList &lines, int top, int bottom)
+{
+    for (int i = qMax(0, top); i <= bottom && i < lines.size(); i++)
+        if (startsWith(lpubArguments(lines[i]), {"HIDE_PAGE"}))
+            return true;
+    return false;
+}
+
+QList<LineEdit> SubmodelPages::hidePage(const ModelSource &source, const QString &modelName, int top, int bottom, bool hide)
+{
+    const QStringList lines = source.lines(modelName);
+    QList<LineEdit> edits;
+    if (hide == isPageHidden(lines, top, bottom))
+        return edits;
+    if (hide) {
+        edits << LineEdit{ LineEdit::Insert, modelName, qMin(bottom, qMax(top, firstContentLine(source, modelName))),
+                           "0 !LPUB HIDE_PAGE" };
+        return edits;
+    }
+    for (int i = qMin(bottom, int(lines.size()) - 1); i >= qMax(0, top); i--)
+        if (startsWith(lpubArguments(lines[i]), {"HIDE_PAGE"}))
+            edits << LineEdit{ LineEdit::Delete, modelName, i, QString() };
+    return edits;
+}
+
 void SubmodelPages::apply(const QList<LineEdit> &edits, const QString &modelName, QStringList &lines)
 {
     for (const LineEdit &edit : edits) {

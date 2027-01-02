@@ -584,6 +584,7 @@ Highlighter::Highlighter(QTextDocument *parent)
         QStringLiteral("\\bPART_FRAME\\b"),
         QStringLiteral("\\bPART_OFFSET\\b"),
         QStringLiteral("\\bMAIN_COLOR\\b"),
+        QStringLiteral("\\bHIDE_PAGE\\b"),
         QStringLiteral("\\bSUBMODEL_FONT_COLOR\\b"),
         QStringLiteral("\\bSUBMODEL_GRABBER\\b"),
         QStringLiteral("\\bSUBMODEL_INSTANCE\\b"),

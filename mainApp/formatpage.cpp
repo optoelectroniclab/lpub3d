@@ -31,6 +31,7 @@
 #include <QBitmap>
 #include <QColor>
 #include "covermodel.h"
+#include "hiddenpages.h"
 #include "lgraphicsscene.h"
 #include "commonmenus.h"
 #include "callout.h"
@@ -411,7 +412,7 @@ int Gui::addGraphicsPageItems(
                     page,
                     page->meta.LPub.page.number,
                     "%d",
-                    Gui::stepPageNum,
+                    HiddenPages::shownNumber(Gui::stepPageNum),
                     pageBkGrndItem);
 
         pageNumber->relativeType = PageNumberType;
@@ -425,7 +426,7 @@ int Gui::addGraphicsPageItems(
                 placementData.relativeTo == PageFooterType;
 
         if (pageNumberRelativeToPageItem) {
-            if (page->meta.LPub.page.togglePnPlacement.value() && ! (Gui::stepPageNum & 1)) {
+            if (page->meta.LPub.page.togglePnPlacement.value() && ! (HiddenPages::shownNumber(Gui::stepPageNum) & 1)) {
                 switch (placementData.placement) {
                 case TopLeft:
                     placementData.placement = TopRight;
@@ -2325,7 +2326,7 @@ int Gui::addContentPageAttributes(
                   }
               } else if (validPageNumber && icPld.relativeTo == PageNumberType) {
                   if (page->meta.LPub.page.togglePnPlacement.value() &&
-                          ! (Gui::stepPageNum % 2 /* if page is odd */)) {
+                          ! (HiddenPages::shownNumber(Gui::stepPageNum) % 2 /* if page is odd */)) {
                       switch (icPld.rectPlacement) {
                       case (TopLeftOutsideCorner):
                           instanceCount->placement.setValue(TopRightOutsideCorner,PageNumberType);

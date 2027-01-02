@@ -32,6 +32,7 @@
  ***************************************************************************/
 
 #include "lpub.h"
+#include "hiddenpages.h"
 #include "pageinput.h"
 #include "joinedpages.h"
 #include "pageoverview.h"
@@ -3956,6 +3957,7 @@ int Gui::findPage(
 #endif
 //*/
                     lpub->ldrawFile.pageStructure.addPage(opts.pageNum, opts.current.lineNumber);
+                    HiddenPages::pageCounted(opts.stepNumberOffset);
                     ++opts.pageNum;
                     Gui::topOfPages.append(topOfStep/*opts.current*/);  // TopOfSteps(Page) (Next StepGroup), BottomOfSteps(Page) (Current StepGroup)
                     Gui::saveStepPageNum = ++Gui::stepPageNum;
@@ -4227,6 +4229,7 @@ int Gui::findPage(
 #endif
 //*/
                                 lpub->ldrawFile.pageStructure.addPage(opts.pageNum, opts.current.lineNumber);
+                                HiddenPages::pageCounted(opts.stepNumberOffset);
                                 ++opts.pageNum;
                                 Gui::topOfPages.append(opts.current); // TopOfStep (Next Step), BottomOfStep (Current Step)
                             } // ! opts.flags.noStep && ! StepGroup (StepRc,RotStepRc)
@@ -4665,6 +4668,7 @@ int Gui::findPage(
 #endif
 //*/
             lpub->ldrawFile.pageStructure.addPage(opts.pageNum, opts.flags.numLines - 1);
+            HiddenPages::pageCounted(opts.stepNumberOffset);
             ++opts.pageNum;
             ++Gui::stepPageNum;
             Gui::topOfPages.append(opts.current); // TopOfStep (Next Step), BottomOfStep (Current/Last Step)
@@ -5666,7 +5670,10 @@ void Gui::pagesCounted()
     if (Gui::pagesReady && gui->pageOverview && ! Gui::exporting())
         gui->pageOverview->scheduleUpdate();
     if (Gui::pagesReady && Preferences::modeGUI && ! Gui::exporting())
-        QTimer::singleShot(0, gui, []() { SubmodelUsages::showKeptPage(); });
+        QTimer::singleShot(0, gui, []() {
+            HiddenPages::updateMark();
+            SubmodelUsages::showKeptPage();
+        });
 
 /*
 #ifdef QT_DEBUG_MODE

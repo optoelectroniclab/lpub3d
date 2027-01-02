@@ -7041,6 +7041,7 @@ void LPubMeta::init(BranchMeta *parent, QString name)
   partFrame                .init(this,"PART_FRAME");
   partOffset               .init(this,"PART_OFFSET");
   mainColor                .init(this,"MAIN_COLOR");
+  hidePage                 .init(this,"HIDE_PAGE");
   nostep                   .init(this,"NOSTEP", NoStepRc);
   fadeSteps                .init(this,"FADE_STEPS");
   highlightStep            .init(this,"HIGHLIGHT_STEP");

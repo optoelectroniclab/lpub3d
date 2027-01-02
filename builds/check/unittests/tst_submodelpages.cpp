@@ -52,6 +52,7 @@ private slots:
     void pageShapes();
     void joinSingleStep();
     void merge();
+    void hidePage();
     void mergeRefusesCoverPage();
     void split();
     void outline();
@@ -365,6 +366,32 @@ void TestSubmodelPages::merge()
     m.content["main.ldr"] = m.applied(SubmodelPages::mergePages(m, "main.ldr", 1, 8, error), "main.ldr");
     QCOMPARE(m.content["main.ldr"].filter("MULTI_STEP").size(), 2);
     QCOMPARE(m.content["main.ldr"].last(), QString("0 !LPUB MULTI_STEP END"));
+}
+
+void TestSubmodelPages::hidePage()
+{
+    Models m;
+    const QStringList original{ "0 main", "0 Name: main.ldr", "0 !LPUB PAGE SIZE GLOBAL 8 11", "1 1", "0 STEP",
+                                "1 2", "0 STEP", "1 3" };
+    m.content["main.ldr"] = original;
+    const auto hide = [&m](int top, int bottom, bool on) {
+        m.content["main.ldr"] = m.applied(SubmodelPages::hidePage(m, "main.ldr", top, bottom, on), "main.ldr");
+    };
+    // after the header of the model
+    hide(0, 4, true);
+    QCOMPARE(m.content["main.ldr"][3], QString("0 !LPUB HIDE_PAGE"));
+    QCOMPARE(m.content["main.ldr"].size(), original.size() + 1);
+    QVERIFY(SubmodelPages::isPageHidden(m.content["main.ldr"], 0, 5));
+    QVERIFY(!SubmodelPages::isPageHidden(m.content["main.ldr"], 6, 7));
+    hide(0, 5, true);                   // is hidden already
+    QCOMPARE(m.content["main.ldr"].size(), original.size() + 1);
+    hide(0, 5, false);
+    QCOMPARE(m.content["main.ldr"], original);
+    // the last page has no STEP and only one line
+    hide(7, 7, true);
+    QCOMPARE(m.content["main.ldr"].mid(6), QStringList({ "0 STEP", "0 !LPUB HIDE_PAGE", "1 3" }));
+    hide(7, 8, false);
+    QCOMPARE(m.content["main.ldr"], original);
 }
 
 void TestSubmodelPages::mergeRefusesCoverPage()

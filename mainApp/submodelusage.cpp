@@ -427,6 +427,25 @@ struct KeptPage
 
 } // namespace
 
+bool SubmodelUsages::applyEdits(const QList<LineEdit> &edits, const QString &name)
+{
+    if (edits.isEmpty())
+        return false;
+    keepPage();
+    Gui::maxPages = -1;
+    gui->beginMacro(name);
+    for (const LineEdit &edit : edits) {
+        const Where here(edit.modelName, edit.lineNumber);
+        switch (edit.type) {
+        case LineEdit::Insert:  gui->insertLine(here, edit.line);  break;
+        case LineEdit::Replace: gui->replaceLine(here, edit.line); break;
+        case LineEdit::Delete:  gui->deleteLine(here);             break;
+        }
+    }
+    gui->endMacro();
+    return true;
+}
+
 void SubmodelUsages::keepPage()
 {
     keptPage = KeptPage();

@@ -489,6 +489,7 @@ public:
     InsertArrow,
     InsertBom,
     InsertRotateIcon,
+    InsertShape,
   } type;
 
   struct InsertWhere {
@@ -505,6 +506,7 @@ public:
   QPointF        arrowTail;
   qreal          haftingDepth;
   QPointF        haftingTip;
+  QStringList    shape;          // arrow or rectangle, see pageshapes.h
   float          offsets[2];
   RectPlacement  rectPlacement;
   PlacementType  relativeTo;

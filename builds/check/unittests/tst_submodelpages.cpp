@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include "imageoutline.h"
+#include "pageshapes.h"
 #include "submodelpages.h"
 
 namespace {
@@ -48,6 +49,7 @@ private slots:
     void deletePages();
     void ignore();
     void join();
+    void pageShapes();
     void joinSingleStep();
     void merge();
     void mergeRefusesCoverPage();
@@ -245,6 +247,28 @@ void TestSubmodelPages::ignore()
     QCOMPARE(m.content["main.ldr"], expected);
     // nothing to do
     QVERIFY(SubmodelPages::ignoreSubmodel(m, { "main.ldr", "a.ldr" }, "a.ldr", false).isEmpty());
+}
+
+void TestSubmodelPages::pageShapes()
+{
+    PageShape shape;
+    const QString arrow = "ARROW 0.1000 0.2000 0.5000 0.2000 SIZE 0.3000 LINE \"#ff0000\" 0.0200 FILL \"#80ffffff\" BEHIND";
+    QVERIFY(PageShape::read(QString(arrow).split(' '), shape));
+    QCOMPARE(shape.text(), arrow);
+    QVERIFY(shape.behind && shape.isFilled() && shape.line == QColor(Qt::red) && shape.fill.alpha() == 128);
+    // from x 100 to 500, the head is 30 wide
+    QCOMPARE(shape.path(QSizeF(1000, 500), 100).boundingRect(), QRectF(100, 85, 400, 30));
+    QCOMPARE(shape.headCorner(QSizeF(1000, 500), 100), QPointF(470, 115));
+
+    QVERIFY(PageShape::read({ "RECTANGLE", "0.5", "0.6", "0.1", "0.2" }, shape));
+    QVERIFY(!shape.isFilled() && !shape.behind);
+    QCOMPARE(shape.path(QSizeF(100, 100), 100).boundingRect(), QRectF(10, 20, 40, 40));
+    QVERIFY(shape.text().endsWith("FILL \"none\""));
+
+    QVERIFY(!PageShape::read({ "CIRCLE", "0", "0", "1", "1" }, shape));
+    QVERIFY(!PageShape::read({ "ARROW", "0", "0", "1" }, shape));
+    QVERIFY(!PageShape::read({ "ARROW", "0", "0", "1", "x" }, shape));
+    QVERIFY(!PageShape::read({ "ARROW", "0", "0", "1", "1", "LINE", "nocolor", "1" }, shape));
 }
 
 void TestSubmodelPages::join()

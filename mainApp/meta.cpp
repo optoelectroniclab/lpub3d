@@ -39,6 +39,7 @@
 #include <QStringList>
 
 #include "meta.h"
+#include "pageshapes.h"
 #include "lpub.h"
 #include "lc_profile.h"
 
@@ -3855,6 +3856,13 @@ Rc InsertMeta::parse(QStringList &argv, int index, Where &here)
   } else if (argv[index] == "ROTATE_ICON") {
     insertData.type = InsertData::InsertRotateIcon;
     ++index;
+  } else if (argv[index] == "SHAPE") {
+    insertData.type  = InsertData::InsertShape;
+    insertData.shape = argv.mid(index + 1);
+    PageShape shape;
+    if (!PageShape::read(insertData.shape,shape))
+      rc = FailureRc;
+    index = argv.size();
   } else if (argv.size() - index >= 8 && argv[index] == "ARROW") {
     insertData.type = InsertData::InsertArrow;
     bool good, ok;
@@ -3950,6 +3958,12 @@ QString InsertMeta::format(bool local, bool global)
     case InsertData::InsertBom:
       foo += " BOM";
       break;
+    case InsertData::InsertShape:
+      {
+        PageShape shape;
+        PageShape::read(_value.shape,shape);
+        return LeafMeta::format(local,global," SHAPE " + shape.text());
+      }
     }
 
   if (_value.offsets[0] != 0.0f || _value.offsets[1] != 0.0f) {
@@ -3965,12 +3979,13 @@ void InsertMeta::doc(QStringList &out, QString preamble)
 {
   out << preamble + " ( PICTURE <\"file path\"> ) | ( TEXT <\"text\"> <\"#RRGGBB\"> ) | ( RICH_TEXT <\"text\"> ) | ( HTML_TEXT <\"text\"> ) | "
                     "( TEXT PLACEMENT ( TOP | BOTTOM | LEFT | CENTER | RIGHT | TOP_LEFT | TOP_RIGHT | BOTTOM_LEFT | BOTTOM_RIGHT ) (PAGE | PAGE_HEADER | PAGE_FOOTER) ( INSIDE | OUTSIDE )) | "
-                    "( PAGE | BOM | MODEL | DISPLAY_MODEL | COVER_PAGE [ FRONT | BACK ] | ROTATE_ICON ) ( OFFSET <decimal X> <decimal Y> )";
+                    "( PAGE | BOM | MODEL | DISPLAY_MODEL | COVER_PAGE [ FRONT | BACK ] | ROTATE_ICON ) ( OFFSET <decimal X> <decimal Y> ) | "
+                    "( SHAPE ( ARROW | RECTANGLE ) <decimal X1> <decimal Y1> <decimal X2> <decimal Y2> [ SIZE <decimal> ] LINE <\"#RRGGBB\"> <decimal width> FILL ( <\"#RRGGBB\"> | \"none\" ) [ BEHIND ] )";
 }
 
 void InsertMeta::metaKeywords(QStringList &out, QString preamble)
 {
-  out << preamble + " BEGIN BOM COVER_PAGE FRONT BACK DISPLAY_MODEL FOR_SUBMODEL HTML_TEXT LOCAL MODEL OFFSET PAGE PICTURE RICH_TEXT ROTATE_ICON SCALE SUB TEXT "
+  out << preamble + " BEGIN BOM COVER_PAGE FRONT BACK DISPLAY_MODEL FOR_SUBMODEL HTML_TEXT LOCAL MODEL OFFSET PAGE PICTURE RICH_TEXT ROTATE_ICON SCALE SUB TEXT SHAPE ARROW RECTANGLE SIZE LINE FILL BEHIND "
                     "PLACEMENT TOP BOTTOM LEFT CENTER RIGHT TOP_LEFT TOP_RIGHT BOTTOM_LEFT BOTTOM_RIGHT PAGE PAGE_HEADER PAGE_FOOTER INSIDE OUTSIDE";
 }
 /* ------------------ */

@@ -36,6 +36,7 @@
 #include "callout.h"
 #include "lpub.h"
 #include "pageinput.h"
+#include "pageshapeitem.h"
 #include "ranges.h"
 #include "range.h"
 #include "step.h"
@@ -623,6 +624,13 @@ int Gui::addGraphicsPageItems(
             }
                 break;
             case InsertData::InsertArrow:
+                break;
+            case InsertData::InsertShape:
+            {
+                PageShape shape;
+                if (PageShape::read(insert.shape,shape))
+                    new PageShapeItem(shape,page->inserts[i].here(),QSizeF(plPage.size[XX],plPage.size[YY]),pageBkGrndItem);
+            }
                 break;
             case InsertData::InsertBom:
             {

@@ -18,9 +18,10 @@
 
 #include <QMenu>
 #include <QAction>
-#include "coverinserts.h"
+#include "pageinserts.h"
 #include "resize.h"
 #include <QCursor>
+#include <QKeyEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
@@ -326,6 +327,7 @@ InsertPixmapItem::InsertPixmapItem(
 
   setFlag(QGraphicsItem::ItemIsSelectable,true);
   setFlag(QGraphicsItem::ItemIsMovable,true);
+  setFlag(QGraphicsItem::ItemIsFocusable,true);
   setData(ObjectId, InsertPixmapObj);
   setToolTip(QObject::tr("Picture [%1 x %2 px] - right-click to modify").arg(size[0]).arg(size[1]));
   setZValue(INSERTPIXMAP_ZVALUE_DEFAULT);
@@ -384,11 +386,11 @@ void InsertPixmapItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
       deleteMeta(meta.here());
   } else if (selectedAction == changeAction) {
       InsertData insertData = meta.value();
-      const QString picture = CoverInserts::selectPicture(insertData.picName);
+      const QString picture = PageInserts::selectPicture(insertData.picName);
       if (picture.isEmpty())
           return;
       // the new picture gets the place and the size of the old one
-      const double scale = CoverInserts::scaleToFit(picture, sceneBoundingRect().size());
+      const double scale = PageInserts::scaleToFit(picture, sceneBoundingRect().size());
       if (scale <= 0.0)
           return;
       insertData.picName  = picture;
@@ -398,6 +400,18 @@ void InsertPixmapItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
       changeInsertOffset(&meta);
       endMacro();
   }
+}
+
+void InsertPixmapItem::keyPressEvent(QKeyEvent *event)
+{
+  if (event->key() == Qt::Key_Delete && !(event->modifiers() & ~Qt::KeypadModifier)) {
+    event->accept();
+    beginMacro("DeletePicture");
+    deleteMeta(meta.here());
+    endMacro();
+    return; // the page is redrawn, do not touch this item anymore
+  }
+  event->ignore();
 }
 
 /* ---- cursor and handle symbols ---- */

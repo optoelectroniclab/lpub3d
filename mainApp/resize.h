@@ -301,6 +301,7 @@ class InsertPixmapItem : public ResizePixmapItem
 
     virtual void change();
     void contextMenuEvent(QGraphicsSceneContextMenuEvent *event);
+    void keyPressEvent(QKeyEvent *event) override;
 };
 
 #endif

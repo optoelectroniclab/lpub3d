@@ -569,7 +569,9 @@ HEADERS += \
     stepdrag.h \
     maincolor.h \
     covermodel.h \
-    coverinserts.h \
+    pageinserts.h \
+    pageshapes.h \
+    pageshapeitem.h \
     joinedpages.h \
     pageinput.h \
     exportbackground.h \
@@ -719,7 +721,9 @@ SOURCES += \
     stepdrag.cpp \
     maincolor.cpp \
     covermodel.cpp \
-    coverinserts.cpp \
+    pageinserts.cpp \
+    pageshapes.cpp \
+    pageshapeitem.cpp \
     joinedpages.cpp \
     pageinput.cpp \
     exportbackground.cpp \

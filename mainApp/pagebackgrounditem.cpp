@@ -27,7 +27,7 @@
  ***************************************************************************/
 
 #include "covermodel.h"
-#include "coverinserts.h"
+#include "pageinserts.h"
 #include "pagebackgrounditem.h"
 #include <QAction>
 #include <QMenu>
@@ -197,7 +197,7 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
       }
   }
 
-  CoverInserts::addToMenu(menu,page);
+  PageInserts::addToMenu(menu);
 
   QAction *backgroundAction          = lpub->getAct("backgroundAction.1");
   commonMenus.addAction(backgroundAction,menu,name);
@@ -246,7 +246,7 @@ void PageBackgroundItem::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
   QAction *selectedAction            = menu.exec(event->screenPos());
 
   if (selectedAction == nullptr || CoverModel::trigger(selectedAction,page) ||
-      CoverInserts::trigger(selectedAction,page,event->scenePos()) || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction)) {
+      PageInserts::trigger(selectedAction,page,event->scenePos()) || SubmodelUsages::trigger(selectedAction) || PositionLock::trigger(selectedAction)) {
       return;
   }
 

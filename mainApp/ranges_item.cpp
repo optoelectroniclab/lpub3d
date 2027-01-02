@@ -29,6 +29,7 @@
 #include "lpub.h"
 #include "positionlock.h"
 #include "joinedpages.h"
+#include "pageinserts.h"
 #include "csiitem.h"
 #include "stepcamera.h"
 
@@ -518,9 +519,12 @@ void MultiStepRangeBackgroundItem::contextMenuEvent(
 
   PositionLock::addToMenu(menu,parentItem());
 
+  PageInserts::addToMenu(menu);
+
   QAction *selectedAction     = menu.exec(event->screenPos());
 
-  if ( ! selectedAction || PositionLock::trigger(selectedAction)) {
+  if ( ! selectedAction || PositionLock::trigger(selectedAction) ||
+      PageInserts::trigger(selectedAction,&lpub->page,event->scenePos())) {
       return;
   }
 

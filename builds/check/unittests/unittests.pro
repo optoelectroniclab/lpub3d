@@ -5,5 +5,5 @@ CONFIG   += c++17 console testcase
 CONFIG   -= app_bundle debug_and_release
 TARGET    = unittests
 INCLUDEPATH += ../../../mainApp
-HEADERS  += ../../../mainApp/submodelpages.h ../../../mainApp/imageoutline.h
-SOURCES  += tst_submodelpages.cpp ../../../mainApp/submodelpages.cpp ../../../mainApp/imageoutline.cpp
+HEADERS  += ../../../mainApp/submodelpages.h ../../../mainApp/imageoutline.h ../../../mainApp/pageshapes.h
+SOURCES  += tst_submodelpages.cpp ../../../mainApp/submodelpages.cpp ../../../mainApp/imageoutline.cpp ../../../mainApp/pageshapes.cpp
